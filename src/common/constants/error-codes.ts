@@ -1,0 +1,18 @@
+/**
+ * Machine-readable error codes from API_DOCS.md Lampiran C.
+ * Thrown as the `code` field alongside the human-readable `msg` envelope so
+ * mobile can branch on stable codes instead of parsing Indonesian strings.
+ */
+export enum ErrorCode {
+  AUTH_TOKEN_EXPIRED = 'AUTH_TOKEN_EXPIRED',
+  AUTH_REFRESH_INVALID = 'AUTH_REFRESH_INVALID',
+  IDEMPOTENCY_IN_PROGRESS = 'IDEMPOTENCY_IN_PROGRESS',
+  QUOTA_EXCEEDED = 'QUOTA_EXCEEDED',
+  MODEL_NOT_AVAILABLE = 'MODEL_NOT_AVAILABLE',
+  MODEL_CHECKSUM_MISMATCH = 'MODEL_CHECKSUM_MISMATCH',
+  ALL_PROVIDERS_FAILED = 'ALL_PROVIDERS_FAILED',
+  CONTENT_LOCKED = 'CONTENT_LOCKED',
+  NO_LIVES_LEFT = 'NO_LIVES_LEFT',
+  DEPTH_LIMIT_REACHED = 'DEPTH_LIMIT_REACHED',
+  SELF_VOTE_FORBIDDEN = 'SELF_VOTE_FORBIDDEN',
+}

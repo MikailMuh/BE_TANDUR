@@ -1,0 +1,911 @@
+// TANDUR -- Prisma schema
+// Derived from SourceOfTruth/API_DOCS.md (endpoint contracts) and PRD.md section 5 (functional reqs).
+// Postgres via Supabase, pgvector extension for RAG embeddings.
+// Row-Level Security is applied via raw SQL migrations (see prisma/migrations and
+// backend/test/rls, added in Slice 10) -- Prisma does not model RLS policies directly.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  directUrl  = env("DIRECT_URL")
+  extensions = [pgvector(map: "vector"), uuidOssp(map: "uuid-ossp")]
+}
+
+// --------------------------------- Enums ---------------------------------
+
+enum Commodity {
+  CABAI
+  TERONG
+  PADI
+}
+
+enum Role {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum Platform {
+  ANDROID
+  IOS
+}
+
+enum LessonType {
+  CARD
+  VIDEO
+  EXERCISE_MCQ
+  EXERCISE_MATCH
+  EXERCISE_ORDER
+  EXERCISE_IMAGE
+}
+
+enum VideoKind {
+  SELF_HOSTED
+  EMBED
+}
+
+enum NodeStatus {
+  LOCKED
+  AVAILABLE
+  IN_PROGRESS
+  COMPLETED
+  PERFECT
+}
+
+enum ContentStatus {
+  DRAFT
+  IN_REVIEW
+  PUBLISHED
+}
+
+enum ContentType {
+  LESSON
+  EXERCISE
+  QUIZ
+  FINAL_TEST
+}
+
+enum PlantStatus {
+  ACTIVE
+  HARVESTED
+  ENDED
+}
+
+enum UnitType {
+  POLYBAG
+  METER_PERSEGI
+  HEKTAR
+}
+
+enum ScanStatus {
+  PROCESSING
+  DONE
+  LOW_CONFIDENCE
+  REJECTED
+}
+
+enum ScanFlagReason {
+  WRONG_LABEL
+  NOT_A_LEAF
+  OTHER
+}
+
+enum ScanFlagStatus {
+  OPEN
+  RESOLVED
+}
+
+enum ScanFlagVerdict {
+  MODEL_WRONG
+  MODEL_CORRECT
+  UNCLEAR
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+enum ReportTargetType {
+  QUESTION
+  REPLY
+}
+
+enum ReportReason {
+  SPAM
+  HARASSMENT
+  MISINFORMATION
+  OFF_TOPIC
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+}
+
+enum ReportAction {
+  REMOVE_CONTENT
+  WARN_USER
+  DISMISS
+}
+
+enum VoteTargetType {
+  QUESTION
+  REPLY
+}
+
+enum NotificationType {
+  REPLY_RECEIVED
+  BEST_ANSWER_MARKED
+  MENTION
+  SCAN_REMINDER
+  STREAK_WARNING
+  LEVEL_UNLOCKED
+  BADGE_EARNED
+  MODEL_UPDATED
+}
+
+enum XpReason {
+  LESSON_COMPLETED
+  EXERCISE_COMPLETED
+  QUIZ_PASSED
+  FINAL_TEST_PASSED
+  FIRST_DAILY_SCAN
+  BEST_ANSWER_RECEIVED
+  REPLY_POSTED
+  PLANT_HARVESTED
+}
+
+// --------------------------------- Users & Auth ---------------------------------
+
+model User {
+  id            String   @id @default(uuid())
+  fullName      String
+  email         String   @unique
+  passwordHash  String? // null for Google-only accounts
+  googleSub     String?  @unique
+  avatarUrl     String?
+  roles         Role[]   @default([USER])
+  province      String?
+  district      String?
+  commodities   Commodity[] @default([])
+  hasFarmed     Boolean?
+  reputation    Int      @default(0)
+  isVerified    Boolean  @default(false)
+  verifiedNote  String?
+  onboardedAt   DateTime?
+  deletionRequestedAt DateTime?
+  deletionScheduledFor DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  refreshTokens      RefreshToken[]
+  devices            Device[]
+  passwordResets      PasswordResetToken[]
+  plants             Plant[]
+  scans              Scan[]
+  scanFlags          ScanFlag[]
+  discussions        Discussion[]
+  questions          Question[]
+  replies            Reply[]
+  votes              Vote[]
+  reports            Report[]         @relation("ReportsFiled")
+  notifications      Notification[]
+  notificationPref   NotificationPreference?
+  gamificationProfile GamificationProfile?
+  xpTransactions     XpTransaction[]
+  userBadges         UserBadge[]
+  lessonProgress     LessonProgress[]
+  unitProgress       UserUnitProgress[]
+  levelProgress      UserLevelProgress[]
+  quizAttempts       QuizAttempt[]
+  finalTestAttempts  FinalTestAttempt[]
+  exerciseSubmissions ExerciseSubmission[]
+  discussionQuotaUsages DiscussionQuotaUsage[]
+  idempotencyRecords IdempotencyRecord[]
+
+  @@index([email])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Device {
+  id        String   @id @default(uuid())
+  userId    String
+  fcmToken  String
+  platform  Platform
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fcmToken])
+}
+
+// --------------------------- Onboarding content ---------------------------
+
+model OnboardingSlide {
+  id           String @id @default(uuid())
+  key          String @unique
+  title        String
+  body         String
+  illustration String
+  order        Int
+}
+
+model CommodityInfo {
+  commodity     Commodity @id
+  name          String
+  cycleDays     Int
+  minUnit       String
+  estCapitalIdr Int
+  iconUrl       String
+}
+
+// ------------------------- F1: Kelas Tandur structure -------------------------
+
+model Level {
+  id                String     @id @default(uuid())
+  commodity         Commodity
+  code              String // e.g. "C2"
+  title             String
+  description       String
+  estimatedMinutes  Int
+  order             Int
+  mapX              Int
+  mapY              Int
+  shapeVariant      Int        @default(0)
+  createdAt         DateTime   @default(now())
+
+  units      Unit[]
+  finalTest  FinalTest?
+  userProgress UserLevelProgress[]
+
+  @@unique([commodity, code])
+  @@index([commodity, order])
+}
+
+model Unit {
+  id      String @id @default(uuid())
+  levelId String
+  title   String
+  order   Int
+
+  level    Level    @relation(fields: [levelId], references: [id], onDelete: Cascade)
+  lessons  Lesson[]
+  quiz     Quiz?
+  userProgress UserUnitProgress[]
+
+  @@index([levelId, order])
+}
+
+model Lesson {
+  id               String        @id @default(uuid())
+  unitId           String
+  type             LessonType
+  title            String
+  order            Int
+  xpReward         Int           @default(10)
+  estimatedMinutes Int?
+  // CARD
+  blocks           Json? // [{type: HEADING|IMAGE|PARAGRAPH|CALLOUT, ...}]
+  sourceReference  String?
+  reviewedBy       String?
+  // VIDEO
+  videoKind        VideoKind?
+  videoUrl360p     String?
+  videoUrl720p     String?
+  subtitleUrl      String?
+  youtubeVideoId   String?
+  attribution      String?
+  durationSeconds  Int?
+  isOfflineCapable Boolean       @default(true)
+  // Admin review workflow (API_DOCS.md section 7 admin/content)
+  status           ContentStatus @default(DRAFT)
+  reviewNote       String?
+  publishedAt      DateTime?
+  createdAt        DateTime      @default(now())
+
+  unit      Unit       @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  exercises Exercise[]
+  progress  LessonProgress[]
+
+  @@index([unitId, order])
+}
+
+model LessonProgress {
+  id                  String    @id @default(uuid())
+  userId              String
+  lessonId            String
+  status              NodeStatus @default(AVAILABLE)
+  watchedPercent      Int?
+  lastPositionSeconds Int       @default(0)
+  completedAt         DateTime?
+  updatedAt           DateTime  @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+}
+
+model Exercise {
+  id            String @id @default(uuid())
+  lessonId      String
+  prompt        String
+  imageUrl      String?
+  options       Json // [{key, text}]
+  correctAnswer String
+  explanation   String?
+  order         Int
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId, order])
+}
+
+model ExerciseSubmission {
+  id             String   @id @default(uuid())
+  userId         String
+  lessonId       String
+  score          Int
+  correctCount   Int
+  totalCount     Int
+  durationSeconds Int?
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, lessonId])
+}
+
+model Quiz {
+  id            String @id @default(uuid())
+  unitId        String @unique
+  questionCount Int
+  passThreshold Int    @default(80)
+
+  unit      Unit           @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+}
+
+model QuizQuestion {
+  id            String  @id @default(uuid())
+  quizId        String
+  prompt        String
+  imageUrl      String?
+  options       Json // [{key, text}]
+  correctAnswer String
+  explanation   String?
+
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([quizId])
+}
+
+model QuizAttempt {
+  id           String   @id @default(uuid())
+  quizId       String
+  userId       String
+  score        Int
+  correctCount Int
+  totalCount   Int
+  passed       Boolean
+  livesSpent   Int      @default(0)
+  weakTopics   String[] @default([])
+  createdAt    DateTime @default(now())
+
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, quizId])
+}
+
+model FinalTest {
+  id            String @id @default(uuid())
+  levelId       String @unique
+  questionCount Int
+  passThreshold Int    @default(80)
+
+  level     Level                @relation(fields: [levelId], references: [id], onDelete: Cascade)
+  questions FinalTestQuestion[]
+  attempts  FinalTestAttempt[]
+}
+
+model FinalTestQuestion {
+  id            String  @id @default(uuid())
+  testId        String
+  prompt        String
+  imageUrl      String?
+  options       Json
+  correctAnswer String
+
+  test FinalTest @relation(fields: [testId], references: [id], onDelete: Cascade)
+
+  @@index([testId])
+}
+
+model FinalTestAttempt {
+  id                String    @id @default(uuid())
+  testId            String
+  userId            String
+  startedAt         DateTime  @default(now())
+  expiresAt         DateTime
+  submittedAt       DateTime?
+  score             Int?
+  correctCount      Int?
+  totalCount        Int?
+  passed            Boolean?
+  stars             Int?
+  cooldownUntil     DateTime?
+  weakTopics        String[]  @default([])
+
+  test FinalTest @relation(fields: [testId], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, testId])
+}
+
+model UserLevelProgress {
+  id              String     @id @default(uuid())
+  userId          String
+  levelId         String
+  status          NodeStatus @default(LOCKED)
+  progressPercent Int        @default(0)
+  stars           Int        @default(0)
+  completedAt     DateTime?
+  updatedAt       DateTime   @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  level Level @relation(fields: [levelId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, levelId])
+}
+
+model UserUnitProgress {
+  id             String     @id @default(uuid())
+  userId         String
+  unitId         String
+  status         NodeStatus @default(LOCKED)
+  completedCount Int        @default(0)
+  updatedAt      DateTime   @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  unit Unit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, unitId])
+}
+
+// --------------------------------- Gamification ---------------------------------
+
+model GamificationProfile {
+  userId            String    @id
+  totalXp           Int       @default(0)
+  level             Int       @default(1)
+  lives             Int       @default(5)
+  maxLives          Int       @default(5)
+  nextLifeAt        DateTime?
+  streakDays        Int       @default(0)
+  streakFreezeCount Int       @default(0)
+  lastActivityDate  DateTime? @db.Date
+  updatedAt         DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model XpTransaction {
+  id            String   @id @default(uuid())
+  userId        String
+  amount        Int
+  reason        XpReason
+  referenceType String?
+  referenceId   String?
+  createdAt     DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model Badge {
+  id          String @id @default(uuid())
+  code        String @unique
+  name        String
+  description String
+  iconUrl     String
+  target      Int? // e.g. STREAK_30 -> 30
+
+  userBadges UserBadge[]
+}
+
+model UserBadge {
+  id       String    @id @default(uuid())
+  userId   String
+  badgeId  String
+  earnedAt DateTime?
+  progress Int       @default(0)
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge Badge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badgeId])
+}
+
+// ------------------------------ F2: Periksa Tanaman ------------------------------
+
+model Plant {
+  id         String      @id @default(uuid())
+  userId     String
+  commodity  Commodity
+  nickname   String
+  unitCount  Int
+  unitType   UnitType
+  variety    String?
+  plantedAt  DateTime    @db.Date
+  status     PlantStatus @default(ACTIVE)
+  endedAt    DateTime?   @db.Date
+  endNote    String?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scans Scan[]
+
+  @@index([userId, status])
+}
+
+model VisionModel {
+  id                 String   @id @default(uuid())
+  commodity          Commodity
+  version            String
+  fileUrl            String
+  sha256             String
+  bytes              Int
+  inputSize          Int      @default(224)
+  quantization       String   @default("INT8")
+  labels             String[]
+  confidenceThreshold Float   @default(0.60)
+  fieldTestAccuracy  Float?
+  note               String?
+  rolloutPercent     Int      @default(100)
+  releasedAt         DateTime @default(now())
+
+  @@unique([commodity, version])
+  @@index([commodity, releasedAt])
+}
+
+model Scan {
+  id           String     @id @default(uuid())
+  plantId      String
+  userId       String
+  imageUrl     String
+  modelVersion String?
+  inferenceMs  Int?
+  status       ScanStatus
+  predictions  Json // [{label, confidence}]
+  capturedAt   DateTime
+  createdAt    DateTime   @default(now())
+
+  plant       Plant        @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  flag        ScanFlag?
+  discussion  Discussion?
+
+  @@index([plantId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model ScanFlag {
+  id                String          @id @default(uuid())
+  scanId            String          @unique
+  userId            String
+  reason            ScanFlagReason
+  userGuess         String?
+  note              String?
+  status            ScanFlagStatus  @default(OPEN)
+  verdict           ScanFlagVerdict?
+  correctLabel      String?
+  addToTrainingSet  Boolean         @default(false)
+  createdAt         DateTime        @default(now())
+  resolvedAt        DateTime?
+
+  scan Scan @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+model ClassifyJob {
+  id         String     @id @default(uuid())
+  userId     String
+  commodity  Commodity
+  imageUrl   String
+  status     ScanStatus @default(PROCESSING)
+  resultScanId String?
+  createdAt  DateTime   @default(now())
+  completedAt DateTime?
+
+  @@index([userId, createdAt])
+}
+
+// ----------------------- Discussion with assistant -----------------------
+
+model Discussion {
+  id        String   @id @default(uuid())
+  scanId    String   @unique
+  userId    String
+  createdAt DateTime @default(now())
+
+  scan     Scan      @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([userId, createdAt])
+}
+
+model Message {
+  id           String      @id @default(uuid())
+  discussionId String
+  role         MessageRole
+  content      String
+  citations    Json? // [{title, publisher, year, page, url}]
+  suggestedPrompts String[] @default([])
+  helpful      Boolean?
+  model        String?
+  totalTokens  Int?
+  latencyMs    Int?
+  createdAt    DateTime    @default(now())
+
+  discussion Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+
+  @@index([discussionId, createdAt])
+}
+
+model DiscussionQuotaUsage {
+  id     String   @id @default(uuid())
+  userId String
+  date   DateTime @db.Date
+  count  Int      @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+}
+
+// --------------------------------- F3: Warung Tani ---------------------------------
+
+model Question {
+  id            String    @id @default(uuid())
+  authorId      String
+  title         String
+  body          String
+  commodity     Commodity
+  tags          String[]  @default([])
+  photos        String[]  @default([])
+  district      String?
+  fromScanId    String?
+  score         Int       @default(0)
+  replyCount    Int       @default(0)
+  hasBestAnswer Boolean   @default(false)
+  bestAnswerId  String?
+  editedAt      DateTime?
+  createdAt     DateTime  @default(now())
+  deletedAt     DateTime?
+
+  author  User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  replies Reply[]
+
+  @@index([commodity, createdAt])
+  @@index([district])
+}
+
+model Reply {
+  id        String    @id @default(uuid())
+  questionId String
+  parentId  String?
+  authorId  String
+  body      String
+  depth     Int       @default(0)
+  score     Int       @default(0)
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  author   User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  parent   Reply?    @relation("ReplyChildren", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  children Reply[]   @relation("ReplyChildren")
+
+  @@index([questionId, depth])
+  @@index([parentId])
+}
+
+model Vote {
+  id         String         @id @default(uuid())
+  userId     String
+  targetType VoteTargetType
+  targetId   String
+  value      Int // -1 or 1; a value:0 write deletes the row instead of storing it
+  createdAt  DateTime       @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, targetType, targetId])
+}
+
+model Report {
+  id               String           @id @default(uuid())
+  reporterId       String
+  targetType       ReportTargetType
+  targetId         String
+  reason           ReportReason
+  note             String?
+  status           ReportStatus     @default(OPEN)
+  resolutionAction ReportAction?
+  resolutionNote   String?
+  resolvedAt       DateTime?
+  createdAt        DateTime         @default(now())
+
+  reporter User @relation("ReportsFiled", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@unique([reporterId, targetType, targetId])
+  @@index([status])
+}
+
+// --------------------------------- Notifications ---------------------------------
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  payload   Json?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
+
+model NotificationPreference {
+  userId              String   @id
+  scanReminder        Boolean  @default(true)
+  scanReminderDays    Int      @default(7)
+  replyReceived       Boolean  @default(true)
+  bestAnswerMarked    Boolean  @default(true)
+  streakWarning       Boolean  @default(true)
+  streakWarningHour   Int      @default(19)
+  updatedAt           DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// --------------------------------------- Admin ---------------------------------------
+
+model ContentReview {
+  id           String        @id @default(uuid())
+  contentType  ContentType
+  contentId    String
+  title        String
+  levelCode    String?
+  author       String?
+  reviewedBy   String?
+  reviewNote   String?
+  status       ContentStatus @default(DRAFT)
+  publishedAt  DateTime?
+  createdAt    DateTime      @default(now())
+
+  @@unique([contentType, contentId])
+  @@index([status, contentType])
+}
+
+model RagDocument {
+  id          String    @id @default(uuid())
+  title       String
+  publisher   String
+  year        Int
+  sourceUrl   String
+  commodity   Commodity?
+  fileUrl     String
+  chunkCount  Int       @default(0)
+  indexedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  chunks RagChunk[]
+
+  @@index([commodity])
+}
+
+/// RAG chunks with pgvector embedding. `embedding` uses Prisma's Unsupported
+/// type because pgvector's vector(N) type has no first-class Prisma mapping;
+/// it is created via raw SQL in the initial migration and queried with
+/// $queryRaw cosine-distance operators (see src/modules/admin/rag).
+model RagChunk {
+  id          String                 @id @default(uuid())
+  documentId  String
+  content     String
+  embedding   Unsupported("vector(768)")?
+  tokenCount  Int
+  order       Int
+  createdAt   DateTime               @default(now())
+
+  document RagDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, order])
+}
+
+model LlmProvider {
+  id            String   @id @default(uuid())
+  provider      String   @unique
+  priorityOrder Int
+  dailyQuota    Int?
+  isActive      Boolean  @default(true)
+  costPerCallIdr Float   @default(0)
+  updatedAt     DateTime @updatedAt
+
+  @@index([priorityOrder])
+}
+
+model LlmCallLog {
+  id          String   @id @default(uuid())
+  provider    String
+  discussionId String?
+  totalTokens Int?
+  latencyMs   Int?
+  costIdr     Float    @default(0)
+  success     Boolean
+  createdAt   DateTime @default(now())
+
+  @@index([provider, createdAt])
+}
+
+// ------------------------------- Cross-cutting -------------------------------
+
+/// Backs the mandatory Idempotency-Key header on all POST/PATCH/PUT/DELETE
+/// (API_DOCS.md conventions). Records are pruned by a scheduled job after 24h.
+model IdempotencyRecord {
+  key            String   @id
+  userId         String?
+  method         String
+  path           String
+  responseStatus Int
+  responseBody   Json
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
