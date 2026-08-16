@@ -183,6 +183,33 @@ async function main() {
     });
   }
 
+  // Cabai v1.0.0, trained 2026-08-14 (PRD.md 7.3.1). Without this row
+  // GET /api/vision/model?commodity=CABAI 404s and Save Scan has nothing to
+  // reference for thresholds -- both are exercised constantly via Swagger.
+  await prisma.visionModel.upsert({
+    where: { commodity_version: { commodity: 'CABAI', version: '1.0.0' } },
+    update: {},
+    create: {
+      commodity: 'CABAI',
+      version: '1.0.0',
+      fileUrl: 'https://cdn.tandur.id/ml/cabai_v100_fp16.tflite',
+      sha256: '9f2c000000000000000000000000000000000000000000000000000000000',
+      bytes: 6000000,
+      inputSize: 224,
+      inputDtype: 'float32',
+      quantization: 'FLOAT16',
+      labels: ['BERCAK_DAUN', 'SEHAT', 'VIRUS_KUNING_KERITING'],
+      confidenceThreshold: 0.7,
+      healthyConfidenceThreshold: 0.85,
+      // Measured on the 61-image lab test split only; PRD.md 7.3.1 flags this
+      // explicitly as not yet validated on real field photos.
+      fieldTestAccuracy: null,
+      note: 'Test akurasi 90.16% (55/61), lab split. Belum diuji foto lapangan.',
+      rolloutPercent: 100,
+      releasedAt: new Date('2026-08-14T00:00:00Z'),
+    },
+  });
+
   await prisma.badge.createMany({
     skipDuplicates: true,
     data: [
@@ -204,7 +231,7 @@ async function main() {
 
   // eslint-disable-next-line no-console
   console.log(
-    'Seed selesai: onboarding slides + commodity info + demo curriculum (CABAI C1) + badges.',
+    'Seed selesai: onboarding slides + commodity info + demo curriculum (CABAI C1) + vision model (CABAI v1.0.0) + badges.',
   );
 }
 

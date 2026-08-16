@@ -585,20 +585,30 @@ model Plant {
 }
 
 model VisionModel {
-  id                 String   @id @default(uuid())
-  commodity          Commodity
-  version            String
-  fileUrl            String
-  sha256             String
-  bytes              Int
-  inputSize          Int      @default(224)
-  quantization       String   @default("INT8")
-  labels             String[]
-  confidenceThreshold Float   @default(0.60)
-  fieldTestAccuracy  Float?
-  note               String?
-  rolloutPercent     Int      @default(100)
-  releasedAt         DateTime @default(now())
+  id                         String   @id @default(uuid())
+  commodity                  Commodity
+  version                    String
+  fileUrl                    String
+  sha256                     String
+  bytes                      Int
+  inputSize                  Int      @default(224)
+  // v3.1: INT8 was tested and rejected (accuracy 90.2% -> 59.0%, see PRD.md
+  // 7.3). FLOAT16 is the only quantization that ships without an accuracy loss.
+  quantization               String   @default("FLOAT16")
+  // v3.1: client sends raw float32 pixels 0-255; normalization lives inside
+  // the model (API_DOCS_NEW.md Ringkasan Perubahan 3.1, point F).
+  inputDtype                 String   @default("float32")
+  labels                     String[]
+  // v3.1: 0.60 -> 0.70 (PRD.md 7.3.1, "Ambang keyakinan")
+  confidenceThreshold        Float    @default(0.70)
+  // v3.1 new field: stricter threshold for a SEHAT verdict specifically --
+  // misdiagnosing sick-as-healthy costs a user a full season, misdiagnosing
+  // healthy-as-sick only costs a re-photo (PRD.md 7.3.1).
+  healthyConfidenceThreshold Float    @default(0.85)
+  fieldTestAccuracy          Float?
+  note                       String?
+  rolloutPercent             Int      @default(100)
+  releasedAt                 DateTime @default(now())
 
   @@unique([commodity, version])
   @@index([commodity, releasedAt])
@@ -859,6 +869,13 @@ model RagChunk {
   embedding   Unsupported("vector(768)")?
   tokenCount  Int
   order       Int
+  // Team item #1 (pesanDariTeam.md): citations must carry {title, publisher,
+  // year, page, url} per API_DOCS.md 4.3. title/publisher/year/url join from
+  // RagDocument; page/heading have no other source, so without these two
+  // columns every citation ships page: null. Nullable because chunking
+  // (ai-service, not yet wired) may not always resolve a page/heading.
+  page        Int?
+  heading     String?
   createdAt   DateTime               @default(now())
 
   document RagDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
