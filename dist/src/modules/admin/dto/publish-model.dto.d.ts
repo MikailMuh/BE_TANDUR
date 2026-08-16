@@ -6,6 +6,8 @@ export declare class PublishModelDto {
     sha256: string;
     labels: string[];
     confidenceThreshold?: number;
+    healthyConfidenceThreshold?: number;
+    inputDtype?: string;
     fieldTestAccuracy?: number;
     note?: string;
     bytes?: number;

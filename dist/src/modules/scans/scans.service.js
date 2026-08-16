@@ -17,7 +17,10 @@ const plants_service_1 = require("../plants/plants.service");
 const plant_phase_util_1 = require("../plants/plant-phase.util");
 const label_info_1 = require("./label-info");
 const pagination_1 = require("../../common/utils/pagination");
-const LOW_CONFIDENCE_THRESHOLD = 0.6;
+const LOW_CONFIDENCE_THRESHOLD = 0.7;
+const HEALTHY_LOW_CONFIDENCE_THRESHOLD = 0.85;
+const DISPLAY_CONFIDENCE_FLOOR = 0.1;
+const MAX_DISPLAYED_PREDICTIONS = 3;
 const SUGGESTED_PROMPTS = [
     'Ini bahaya nggak?',
     'Bisa menular ke tanaman lain?',
@@ -38,7 +41,8 @@ let ScansService = class ScansService {
             .sort((a, b) => b.confidence - a.confidence)
             .map((p) => ({ label: p.label, confidence: p.confidence }));
         const top = sorted[0];
-        const status = top.confidence < LOW_CONFIDENCE_THRESHOLD ? 'LOW_CONFIDENCE' : 'DONE';
+        const threshold = top.label === 'SEHAT' ? HEALTHY_LOW_CONFIDENCE_THRESHOLD : LOW_CONFIDENCE_THRESHOLD;
+        const status = top.confidence < threshold ? 'LOW_CONFIDENCE' : 'DONE';
         const scan = await this.prisma.scan.create({
             data: {
                 plantId: dto.plantId,
@@ -73,6 +77,9 @@ let ScansService = class ScansService {
             };
         }
         const info = (0, label_info_1.labelInfo)(top.label);
+        const displayed = sorted
+            .filter((p) => p.confidence > DISPLAY_CONFIDENCE_FLOOR)
+            .slice(0, MAX_DISPLAYED_PREDICTIONS);
         return {
             msg: 'Hasil tersimpan',
             data: {
@@ -87,7 +94,7 @@ let ScansService = class ScansService {
                     confidence: top.confidence,
                     summary: info.summary,
                 },
-                alternatives: sorted.slice(1).map((p) => ({
+                alternatives: displayed.slice(1).map((p) => ({
                     label: p.label,
                     displayName: (0, label_info_1.labelInfo)(p.label).displayName,
                     confidence: p.confidence,

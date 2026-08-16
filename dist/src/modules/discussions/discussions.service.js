@@ -118,6 +118,12 @@ let DiscussionsService = class DiscussionsService {
                 code: error_codes_1.ErrorCode.QUOTA_EXCEEDED,
             });
         }
+        const history = await this.prisma.message.findMany({
+            where: { discussionId },
+            orderBy: { createdAt: 'desc' },
+            take: 6,
+        });
+        history.reverse();
         await this.prisma.message.create({ data: { discussionId, role: 'USER', content } });
         res.setHeader('Content-Type', 'text/event-stream');
         res.setHeader('Cache-Control', 'no-cache');
@@ -134,11 +140,12 @@ let DiscussionsService = class DiscussionsService {
             daysAfterPlanting: (0, plant_phase_util_1.daysAfterPlanting)(discussion.scan.plant.plantedAt, discussion.scan.capturedAt),
             diagnosis: predictions[0]?.label ?? null,
             confidence: predictions[0]?.confidence ?? null,
-            scanHistory30d: recentScans.map((s) => ({
+            recentScans: recentScans.map((s) => ({
                 label: s.predictions[0]?.label,
                 confidence: s.predictions[0]?.confidence,
                 daysAfterPlanting: (0, plant_phase_util_1.daysAfterPlanting)(discussion.scan.plant.plantedAt, s.capturedAt),
             })),
+            history: history.map((m) => ({ role: m.role, content: m.content })),
             question: content,
         };
         try {

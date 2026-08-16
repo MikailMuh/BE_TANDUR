@@ -15,9 +15,11 @@ export declare class VisionController {
             sha256: string;
             bytes: number;
             inputSize: number;
+            inputDtype: string;
             quantization: string;
             labels: string[];
             confidenceThreshold: number;
+            healthyConfidenceThreshold: number;
             releasedAt: Date;
         };
     }>;

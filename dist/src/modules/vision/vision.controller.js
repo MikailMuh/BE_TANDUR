@@ -40,6 +40,7 @@ let VisionController = class VisionController {
 exports.VisionController = VisionController;
 __decorate([
     (0, common_1.Get)('vision/model'),
+    (0, swagger_1.ApiQuery)({ name: 'commodity', enum: client_1.Commodity }),
     openapi.ApiResponse({ status: 200 }),
     __param(0, (0, common_1.Query)('commodity')),
     __metadata("design:type", Function),

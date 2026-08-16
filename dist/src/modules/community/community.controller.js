@@ -93,6 +93,8 @@ let CommunityController = class CommunityController {
 exports.CommunityController = CommunityController;
 __decorate([
     (0, common_1.Get)('questions'),
+    (0, swagger_1.ApiQuery)({ name: 'commodity', enum: client_1.Commodity, required: false }),
+    (0, swagger_1.ApiQuery)({ name: 'sort', enum: ['NEWEST', 'TOP', 'ACTIVE', 'UNANSWERED'], required: false }),
     openapi.ApiResponse({ status: 200 }),
     __param(0, (0, common_1.Query)('commodity')),
     __param(1, (0, common_1.Query)('sort')),
@@ -106,6 +108,7 @@ __decorate([
 ], CommunityController.prototype, "list", null);
 __decorate([
     (0, common_1.Get)('search'),
+    (0, swagger_1.ApiQuery)({ name: 'commodity', enum: client_1.Commodity, required: false }),
     openapi.ApiResponse({ status: 200 }),
     __param(0, (0, common_1.Query)('q')),
     __param(1, (0, common_1.Query)('commodity')),
@@ -134,6 +137,7 @@ __decorate([
 ], CommunityController.prototype, "create", null);
 __decorate([
     (0, common_1.Get)('tags'),
+    (0, swagger_1.ApiQuery)({ name: 'commodity', enum: client_1.Commodity, required: false }),
     openapi.ApiResponse({ status: 200 }),
     __param(0, (0, common_1.Query)('commodity')),
     __metadata("design:type", Function),
@@ -246,6 +250,7 @@ __decorate([
 ], CommunityController.prototype, "voteQuestion", null);
 __decorate([
     (0, common_1.Get)('questions/:id/replies'),
+    (0, swagger_1.ApiQuery)({ name: 'sort', enum: ['TOP', 'NEWEST'], required: false }),
     openapi.ApiResponse({ status: 200 }),
     __param(0, (0, common_1.Param)('id')),
     __param(1, (0, common_1.Query)('sort')),

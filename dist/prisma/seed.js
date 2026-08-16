@@ -164,6 +164,27 @@ async function main() {
             },
         });
     }
+    await prisma.visionModel.upsert({
+        where: { commodity_version: { commodity: 'CABAI', version: '1.0.0' } },
+        update: {},
+        create: {
+            commodity: 'CABAI',
+            version: '1.0.0',
+            fileUrl: 'https://cdn.tandur.id/ml/cabai_v100_fp16.tflite',
+            sha256: '9f2c000000000000000000000000000000000000000000000000000000000',
+            bytes: 6000000,
+            inputSize: 224,
+            inputDtype: 'float32',
+            quantization: 'FLOAT16',
+            labels: ['BERCAK_DAUN', 'SEHAT', 'VIRUS_KUNING_KERITING'],
+            confidenceThreshold: 0.7,
+            healthyConfidenceThreshold: 0.85,
+            fieldTestAccuracy: null,
+            note: 'Test akurasi 90.16% (55/61), lab split. Belum diuji foto lapangan.',
+            rolloutPercent: 100,
+            releasedAt: new Date('2026-08-14T00:00:00Z'),
+        },
+    });
     await prisma.badge.createMany({
         skipDuplicates: true,
         data: [
@@ -182,7 +203,7 @@ async function main() {
             },
         ],
     });
-    console.log('Seed selesai: onboarding slides + commodity info + demo curriculum (CABAI C1) + badges.');
+    console.log('Seed selesai: onboarding slides + commodity info + demo curriculum (CABAI C1) + vision model (CABAI v1.0.0) + badges.');
 }
 main()
     .catch((err) => {

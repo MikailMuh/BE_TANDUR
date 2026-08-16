@@ -73,8 +73,8 @@ exports.AppModule = AppModule = __decorate([
             { provide: core_1.APP_GUARD, useClass: throttler_1.ThrottlerGuard },
             { provide: core_1.APP_INTERCEPTOR, useClass: idempotency_interceptor_1.IdempotencyInterceptor },
             { provide: core_1.APP_INTERCEPTOR, useClass: response_envelope_interceptor_1.ResponseEnvelopeInterceptor },
-            { provide: core_1.APP_FILTER, useClass: validation_exception_filter_1.ValidationExceptionFilter },
             { provide: core_1.APP_FILTER, useClass: http_exception_filter_1.HttpExceptionFilter },
+            { provide: core_1.APP_FILTER, useClass: validation_exception_filter_1.ValidationExceptionFilter },
         ],
     })
 ], AppModule);

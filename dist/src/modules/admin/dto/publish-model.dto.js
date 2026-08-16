@@ -16,7 +16,7 @@ const client_1 = require("@prisma/client");
 const class_validator_1 = require("class-validator");
 class PublishModelDto {
     static _OPENAPI_METADATA_FACTORY() {
-        return { commodity: { required: true, type: () => Object }, version: { required: true, type: () => String }, fileUrl: { required: true, type: () => String }, sha256: { required: true, type: () => String }, labels: { required: true, type: () => [String] }, confidenceThreshold: { required: false, type: () => Number, minimum: 0, maximum: 1 }, fieldTestAccuracy: { required: false, type: () => Number, minimum: 0, maximum: 1 }, note: { required: false, type: () => String }, bytes: { required: false, type: () => Number } };
+        return { commodity: { required: true, type: () => Object }, version: { required: true, type: () => String }, fileUrl: { required: true, type: () => String }, sha256: { required: true, type: () => String }, labels: { required: true, type: () => [String] }, confidenceThreshold: { required: false, type: () => Number, minimum: 0, maximum: 1 }, healthyConfidenceThreshold: { required: false, type: () => Number, minimum: 0, maximum: 1 }, inputDtype: { required: false, type: () => String }, fieldTestAccuracy: { required: false, type: () => Number, minimum: 0, maximum: 1 }, note: { required: false, type: () => String }, bytes: { required: false, type: () => Number } };
     }
 }
 exports.PublishModelDto = PublishModelDto;
@@ -31,7 +31,7 @@ __decorate([
     __metadata("design:type", String)
 ], PublishModelDto.prototype, "version", void 0);
 __decorate([
-    (0, swagger_1.ApiProperty)({ example: 'https://cdn.tandur.id/ml/cabai_v140_int8.tflite' }),
+    (0, swagger_1.ApiProperty)({ example: 'https://cdn.tandur.id/ml/cabai_v140_fp16.tflite' }),
     (0, class_validator_1.IsString)(),
     __metadata("design:type", String)
 ], PublishModelDto.prototype, "fileUrl", void 0);
@@ -47,13 +47,27 @@ __decorate([
     __metadata("design:type", Array)
 ], PublishModelDto.prototype, "labels", void 0);
 __decorate([
-    (0, swagger_1.ApiProperty)({ required: false, example: 0.62 }),
+    (0, swagger_1.ApiProperty)({ required: false, example: 0.7 }),
     (0, class_validator_1.IsOptional)(),
     (0, class_validator_1.IsNumber)(),
     (0, class_validator_1.Min)(0),
     (0, class_validator_1.Max)(1),
     __metadata("design:type", Number)
 ], PublishModelDto.prototype, "confidenceThreshold", void 0);
+__decorate([
+    (0, swagger_1.ApiProperty)({ required: false, example: 0.85, description: 'Ambang khusus vonis SEHAT (v3.1).' }),
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsNumber)(),
+    (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(1),
+    __metadata("design:type", Number)
+], PublishModelDto.prototype, "healthyConfidenceThreshold", void 0);
+__decorate([
+    (0, swagger_1.ApiProperty)({ required: false, example: 'float32' }),
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], PublishModelDto.prototype, "inputDtype", void 0);
 __decorate([
     (0, swagger_1.ApiProperty)({ required: false, example: 0.83 }),
     (0, class_validator_1.IsOptional)(),

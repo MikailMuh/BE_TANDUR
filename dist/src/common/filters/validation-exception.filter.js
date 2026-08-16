@@ -13,6 +13,10 @@ let ValidationExceptionFilter = class ValidationExceptionFilter {
         const ctx = host.switchToHttp();
         const response = ctx.getResponse();
         const body = exception.getResponse();
+        if (typeof body === 'object' && body.msg !== undefined) {
+            response.status(400).json({ msg: body.msg });
+            return;
+        }
         if (typeof body === 'object' && body.fieldErrors) {
             response.status(400).json({ msg: body.fieldErrors });
             return;

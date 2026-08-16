@@ -85,6 +85,8 @@ let AdminController = class AdminController {
 exports.AdminController = AdminController;
 __decorate([
     (0, common_1.Get)('content'),
+    (0, swagger_1.ApiQuery)({ name: 'status', enum: client_1.ContentStatus, required: false }),
+    (0, swagger_1.ApiQuery)({ name: 'type', enum: client_1.ContentType, required: false }),
     openapi.ApiResponse({ status: 200 }),
     __param(0, (0, common_1.Query)('status')),
     __param(1, (0, common_1.Query)('type')),
@@ -103,6 +105,7 @@ __decorate([
 ], AdminController.prototype, "publishContent", null);
 __decorate([
     (0, common_1.Get)('reports'),
+    (0, swagger_1.ApiQuery)({ name: 'status', enum: client_1.ReportStatus, required: false }),
     openapi.ApiResponse({ status: 200 }),
     __param(0, (0, common_1.Query)('status')),
     __metadata("design:type", Function),
@@ -120,6 +123,8 @@ __decorate([
 ], AdminController.prototype, "resolveReport", null);
 __decorate([
     (0, common_1.Get)('scan-flags'),
+    (0, swagger_1.ApiQuery)({ name: 'status', enum: client_1.ScanFlagStatus, required: false }),
+    (0, swagger_1.ApiQuery)({ name: 'commodity', enum: client_1.Commodity, required: false }),
     openapi.ApiResponse({ status: 200 }),
     __param(0, (0, common_1.Query)('status')),
     __param(1, (0, common_1.Query)('commodity')),
@@ -138,6 +143,7 @@ __decorate([
 ], AdminController.prototype, "resolveScanFlag", null);
 __decorate([
     (0, common_1.Get)('vision/metrics'),
+    (0, swagger_1.ApiQuery)({ name: 'commodity', enum: client_1.Commodity }),
     openapi.ApiResponse({ status: 200 }),
     __param(0, (0, common_1.Query)('commodity')),
     __param(1, (0, common_1.Query)('from')),
@@ -156,6 +162,7 @@ __decorate([
 ], AdminController.prototype, "publishModel", null);
 __decorate([
     (0, common_1.Get)('rag/documents'),
+    (0, swagger_1.ApiQuery)({ name: 'commodity', enum: client_1.Commodity, required: false }),
     openapi.ApiResponse({ status: 200 }),
     __param(0, (0, common_1.Query)('commodity')),
     __metadata("design:type", Function),

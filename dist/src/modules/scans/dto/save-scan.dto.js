@@ -20,7 +20,7 @@ class PredictionDto {
     }
 }
 __decorate([
-    (0, swagger_1.ApiProperty)({ example: 'ANTRAKNOSA' }),
+    (0, swagger_1.ApiProperty)({ example: 'VIRUS_KUNING_KERITING' }),
     (0, class_validator_1.IsString)(),
     __metadata("design:type", String)
 ], PredictionDto.prototype, "label", void 0);

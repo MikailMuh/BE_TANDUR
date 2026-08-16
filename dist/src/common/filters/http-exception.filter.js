@@ -19,7 +19,8 @@ let HttpExceptionFilter = HttpExceptionFilter_1 = class HttpExceptionFilter {
         if (exception instanceof common_1.HttpException) {
             const status = exception.getStatus();
             const body = exception.getResponse();
-            const msg = typeof body === 'string' ? body : (body.message ?? 'Galat.');
+            const bodyObj = body;
+            const msg = typeof body === 'string' ? body : (bodyObj.msg ?? bodyObj.message ?? 'Galat.');
             const extra = typeof body === 'object' ? body : {};
             response.status(status).json({ ...extra, msg });
             return;

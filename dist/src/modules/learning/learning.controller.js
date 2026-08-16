@@ -71,6 +71,7 @@ let LearningController = class LearningController {
 exports.LearningController = LearningController;
 __decorate([
     (0, common_1.Get)('map'),
+    (0, swagger_1.ApiQuery)({ name: 'commodity', enum: client_1.Commodity }),
     openapi.ApiResponse({ status: 200 }),
     __param(0, (0, current_user_decorator_1.CurrentUser)()),
     __param(1, (0, common_1.Query)('commodity')),
