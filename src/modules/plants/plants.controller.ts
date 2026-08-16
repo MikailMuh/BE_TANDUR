@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import { PlantStatus } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
@@ -19,6 +19,7 @@ export class PlantsController {
   }
 
   @Get()
+  @ApiQuery({ name: 'status', enum: PlantStatus, required: false })
   findMine(@CurrentUser() user: AuthenticatedUser, @Query('status') status?: PlantStatus) {
     return this.plants.findMine(user.userId, status);
   }

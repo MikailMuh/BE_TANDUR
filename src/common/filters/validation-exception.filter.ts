@@ -16,8 +16,22 @@ export class ValidationExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const body = exception.getResponse() as
-      | { message?: ValidationError[] | string[] | string; fieldErrors?: Record<string, string[]> }
+      | {
+          message?: ValidationError[] | string[] | string;
+          fieldErrors?: Record<string, string[]>;
+          msg?: unknown;
+        }
       | string;
+
+    // Some BadRequestExceptions are already shaped as this codebase's own
+    // { msg: ... } envelope (e.g. IdempotencyInterceptor's field-error map) --
+    // pass them straight through instead of trying to reinterpret them as
+    // class-validator's raw ValidationError[] shape below, which only exists
+    // on the one thrown by ValidationPipe's exceptionFactory in main.ts.
+    if (typeof body === 'object' && body.msg !== undefined) {
+      response.status(400).json({ msg: body.msg });
+      return;
+    }
 
     if (typeof body === 'object' && body.fieldErrors) {
       response.status(400).json({ msg: body.fieldErrors });

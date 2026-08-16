@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Commodity } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
@@ -18,6 +18,9 @@ export class LearningController {
   ) {}
 
   @Get('map')
+  // TS types on @Query params aren't visible to the Swagger plugin, so enums
+  // render as free-text unless declared -- easy to mistype in the UI.
+  @ApiQuery({ name: 'commodity', enum: Commodity })
   getMap(@CurrentUser() user: AuthenticatedUser, @Query('commodity') commodity: Commodity) {
     return this.learning.getMap(user.userId, commodity);
   }

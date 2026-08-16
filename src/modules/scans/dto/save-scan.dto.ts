@@ -13,7 +13,7 @@ import {
 } from 'class-validator';
 
 class PredictionDto {
-  @ApiProperty({ example: 'ANTRAKNOSA' })
+  @ApiProperty({ example: 'VIRUS_KUNING_KERITING' })
   @IsString()
   label!: string;
 

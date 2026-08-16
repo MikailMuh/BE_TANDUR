@@ -8,7 +8,15 @@ import { FlagScanDto } from './dto/flag-scan.dto';
 import { labelInfo } from './label-info';
 import { clampLimit, toCursorPage } from '../../common/utils/pagination';
 
-const LOW_CONFIDENCE_THRESHOLD = 0.6; // API_DOCS.md section 4.2; also VisionModel.confidenceThreshold per-model
+// API_DOCS_NEW.md section 4.2 (v3.1) / PRD.md 7.3.1. Asymmetric on purpose:
+// misdiagnosing sick-as-healthy costs a user a full season, misdiagnosing
+// healthy-as-sick only costs a re-photo, so SEHAT gets a stricter threshold.
+const LOW_CONFIDENCE_THRESHOLD = 0.7;
+const HEALTHY_LOW_CONFIDENCE_THRESHOLD = 0.85;
+// v3.1: show every guess above 0.10 confidence, capped at three -- no longer
+// "always top three" (with a 3-class model that would dump the whole label set).
+const DISPLAY_CONFIDENCE_FLOOR = 0.1;
+const MAX_DISPLAYED_PREDICTIONS = 3;
 const SUGGESTED_PROMPTS = [
   'Ini bahaya nggak?',
   'Bisa menular ke tanaman lain?',
@@ -32,7 +40,9 @@ export class ScansService {
       .sort((a, b) => b.confidence - a.confidence)
       .map((p) => ({ label: p.label, confidence: p.confidence }));
     const top = sorted[0];
-    const status = top.confidence < LOW_CONFIDENCE_THRESHOLD ? 'LOW_CONFIDENCE' : 'DONE';
+    const threshold =
+      top.label === 'SEHAT' ? HEALTHY_LOW_CONFIDENCE_THRESHOLD : LOW_CONFIDENCE_THRESHOLD;
+    const status = top.confidence < threshold ? 'LOW_CONFIDENCE' : 'DONE';
 
     const scan = await this.prisma.scan.create({
       data: {
@@ -71,6 +81,10 @@ export class ScansService {
     }
 
     const info = labelInfo(top.label);
+    // v3.1: every guess above 0.10 confidence, max three total (primary + alternatives).
+    const displayed = sorted
+      .filter((p) => p.confidence > DISPLAY_CONFIDENCE_FLOOR)
+      .slice(0, MAX_DISPLAYED_PREDICTIONS);
     return {
       msg: 'Hasil tersimpan',
       data: {
@@ -85,7 +99,7 @@ export class ScansService {
           confidence: top.confidence,
           summary: info.summary,
         },
-        alternatives: sorted.slice(1).map((p) => ({
+        alternatives: displayed.slice(1).map((p) => ({
           label: p.label,
           displayName: labelInfo(p.label).displayName,
           confidence: p.confidence,

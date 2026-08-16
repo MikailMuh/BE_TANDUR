@@ -36,9 +36,11 @@ export class VisionService {
         sha256: model.sha256,
         bytes: model.bytes,
         inputSize: model.inputSize,
+        inputDtype: model.inputDtype,
         quantization: model.quantization,
         labels: model.labels,
         confidenceThreshold: model.confidenceThreshold,
+        healthyConfidenceThreshold: model.healthyConfidenceThreshold,
         releasedAt: model.releasedAt,
       },
     };

@@ -21,7 +21,7 @@ export class PublishModelDto {
   @IsString()
   version!: string;
 
-  @ApiProperty({ example: 'https://cdn.tandur.id/ml/cabai_v140_int8.tflite' })
+  @ApiProperty({ example: 'https://cdn.tandur.id/ml/cabai_v140_fp16.tflite' })
   @IsString()
   fileUrl!: string;
 
@@ -34,12 +34,24 @@ export class PublishModelDto {
   @ArrayMinSize(1)
   labels!: string[];
 
-  @ApiProperty({ required: false, example: 0.62 })
+  @ApiProperty({ required: false, example: 0.7 })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(1)
   confidenceThreshold?: number;
+
+  @ApiProperty({ required: false, example: 0.85, description: 'Ambang khusus vonis SEHAT (v3.1).' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  healthyConfidenceThreshold?: number;
+
+  @ApiProperty({ required: false, example: 'float32' })
+  @IsOptional()
+  @IsString()
+  inputDtype?: string;
 
   @ApiProperty({ required: false, example: 0.83 })
   @IsOptional()

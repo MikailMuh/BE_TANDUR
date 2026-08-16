@@ -18,8 +18,14 @@ export class HttpExceptionFilter implements ExceptionFilter {
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const body = exception.getResponse();
-      const msg =
-        typeof body === 'string' ? body : ((body as { message?: unknown }).message ?? 'Galat.');
+      // Every service in this codebase throws `{ msg: ... }` (the API_DOCS.md
+      // envelope shape); Nest's own built-in exceptions (e.g. a bare
+      // `new UnauthorizedException()`) instead default to `{ message: ... }`.
+      // This used to only check `.message`, which meant `.msg` -- the
+      // overwhelming majority of thrown exceptions -- fell through to the
+      // 'Galat.' fallback below, hiding every real error message.
+      const bodyObj = body as { msg?: unknown; message?: unknown };
+      const msg = typeof body === 'string' ? body : (bodyObj.msg ?? bodyObj.message ?? 'Galat.');
       const extra = typeof body === 'object' ? body : {};
       response.status(status).json({ ...extra, msg });
       return;

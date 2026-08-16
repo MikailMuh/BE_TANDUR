@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Commodity } from '@prisma/client';
 import { RATE_LIMITS } from '../../common/constants/rate-limits';
@@ -15,6 +15,7 @@ export class VisionController {
   constructor(private readonly vision: VisionService) {}
 
   @Get('vision/model')
+  @ApiQuery({ name: 'commodity', enum: Commodity })
   getModel(@Query('commodity') commodity: Commodity) {
     return this.vision.getModelManifest(commodity);
   }

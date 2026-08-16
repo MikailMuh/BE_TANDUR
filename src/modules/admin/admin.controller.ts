@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   Commodity,
   ContentStatus,
@@ -36,6 +36,8 @@ export class AdminController {
   ) {}
 
   @Get('content')
+  @ApiQuery({ name: 'status', enum: ContentStatus, required: false })
+  @ApiQuery({ name: 'type', enum: ContentType, required: false })
   contentQueue(@Query('status') status?: ContentStatus, @Query('type') type?: ContentType) {
     return this.content.getQueue(status, type);
   }
@@ -46,6 +48,7 @@ export class AdminController {
   }
 
   @Get('reports')
+  @ApiQuery({ name: 'status', enum: ReportStatus, required: false })
   reportsQueue(@Query('status') status?: ReportStatus) {
     return this.moderation.getReportsQueue(status);
   }
@@ -56,6 +59,8 @@ export class AdminController {
   }
 
   @Get('scan-flags')
+  @ApiQuery({ name: 'status', enum: ScanFlagStatus, required: false })
+  @ApiQuery({ name: 'commodity', enum: Commodity, required: false })
   scanFlagsQueue(
     @Query('status') status?: ScanFlagStatus,
     @Query('commodity') commodity?: Commodity,
@@ -69,6 +74,7 @@ export class AdminController {
   }
 
   @Get('vision/metrics')
+  @ApiQuery({ name: 'commodity', enum: Commodity })
   visionMetrics(
     @Query('commodity') commodity: Commodity,
     @Query('from') from?: string,
@@ -83,6 +89,7 @@ export class AdminController {
   }
 
   @Get('rag/documents')
+  @ApiQuery({ name: 'commodity', enum: Commodity, required: false })
   ragDocuments(@Query('commodity') commodity?: Commodity) {
     return this.rag.list(commodity);
   }

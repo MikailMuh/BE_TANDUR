@@ -1,48 +1,30 @@
 /**
- * Display metadata for CV labels, keyed by the raw model label. Placeholder
- * content for labels that appear in API_DOCS.md examples — the real set (all
- * labels per commodity, sourced from agronomy content) is authored via the
- * admin panel's knowledge base (Slice 9) once that exists.
+ * Display metadata for CV labels, keyed by the raw model label.
+ *
+ * v3.1: the Cabai model's label set was pruned from 10 to these 3 (only one
+ * of six surveyed datasets was usable, and it only covered these classes —
+ * see PRD.md 7.3.1 / API_DOCS_NEW.md "Ringkasan Perubahan 3.1" point A).
+ * BERCAK_DAUN and VIRUS_KUNING_KERITING content below matches the canonical
+ * examples in API_DOCS_NEW.md 4.2. ANTRAKNOSA is intentionally absent: it's
+ * a fruit symptom no surveyed dataset covers, so it can never be a model
+ * output (point B) — it still appears in Kelas Tandur content and the RAG
+ * knowledge base, just never as a scan verdict. Other commodities' labels
+ * get added here once their models ship (still MODEL_NOT_AVAILABLE today).
  */
 export const LABEL_INFO: Record<string, { displayName: string; alias?: string; summary: string }> =
   {
+    BERCAK_DAUN: {
+      displayName: 'Bercak Daun',
+      summary: 'Bercak bulat kecokelatan dengan tepi kekuningan pada daun.',
+    },
     SEHAT: {
       displayName: 'Sehat',
       summary: 'Tidak ada tanda penyakit atau kekurangan hara yang terlihat.',
     },
-    ANTRAKNOSA: {
-      displayName: 'Antraknosa',
-      alias: 'patek',
-      summary: 'Bercak cekung kecokelatan di buah, tepinya lebih gelap.',
-    },
-    BERCAK_DAUN_CERCOSPORA: {
-      displayName: 'Bercak Daun Cercospora',
-      summary: 'Bercak bulat kecokelatan dengan tepi kekuningan pada daun.',
-    },
-    LAYU_FUSARIUM: {
-      displayName: 'Layu Fusarium',
-      summary: 'Tanaman layu mendadak, jaringan batang menghitam.',
-    },
-    KUTU_KEBUL: {
-      displayName: 'Kutu Kebul',
-      summary: 'Serangga kecil putih di bawah daun, menyebabkan daun menguning.',
-    },
-    TRIPS: { displayName: 'Trips', summary: 'Hama sangat kecil, daun muda keriting ke atas.' },
     VIRUS_KUNING_KERITING: {
       displayName: 'Virus Kuning Keriting',
-      summary: 'Daun menguning dan keriting, ditularkan kutu kebul.',
-    },
-    DEFISIENSI_N: {
-      displayName: 'Defisiensi Nitrogen',
-      summary: 'Daun tua menguning merata dari bawah.',
-    },
-    DEFISIENSI_K: {
-      displayName: 'Defisiensi Kalium',
-      summary: 'Tepi daun tua menguning dan mengering.',
-    },
-    TIDAK_TERIDENTIFIKASI: {
-      displayName: 'Tidak Teridentifikasi',
-      summary: 'Model tidak mengenali gejala ini.',
+      alias: 'bule',
+      summary: 'Daun menguning belang mengikuti tulang daun dan menggulung ke atas.',
     },
   };
 

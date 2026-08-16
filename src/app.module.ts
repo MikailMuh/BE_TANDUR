@@ -70,11 +70,16 @@ import { RolesGuard } from './common/guards/roles.guard';
     // original), so it is bound before (outside) ResponseEnvelopeInterceptor.
     { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
     { provide: APP_INTERCEPTOR, useClass: ResponseEnvelopeInterceptor },
-    // Filter order: Nest picks the most specific match, so binding both is safe —
-    // ValidationExceptionFilter only catches BadRequestException, HttpExceptionFilter
-    // catches everything else (registered after so it wins ties as the broader net).
-    { provide: APP_FILTER, useClass: ValidationExceptionFilter },
+    // Filter order matters and does NOT pick the most specific match: when
+    // multiple global filters could handle the same exception, Nest runs the
+    // LAST one bound. HttpExceptionFilter's `@Catch()` has no args, so it
+    // matches everything -- bound after ValidationExceptionFilter, it was
+    // silently winning every BadRequestException too, so the field-level
+    // `{ email: [...] }` shape from ValidationExceptionFilter never actually
+    // reached clients. Broadest filter must be bound FIRST so the more
+    // specific one (bound last) wins.
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
+    { provide: APP_FILTER, useClass: ValidationExceptionFilter },
   ],
 })
 export class AppModule {}

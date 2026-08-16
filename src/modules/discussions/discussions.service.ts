@@ -131,6 +131,18 @@ export class DiscussionsService {
       });
     }
 
+    // Team item #2 (API_DOCS_NEW.md "Yang belum bisa diselesaikan"): fetched
+    // BEFORE the new user message is inserted, so this is genuinely the six
+    // prior messages, not including the question being asked right now.
+    // Without this, follow-ups like "berapa lama sampai pulih?" -- which our
+    // own suggestedPrompts encourage -- lose all context on ai-service's side.
+    const history = await this.prisma.message.findMany({
+      where: { discussionId },
+      orderBy: { createdAt: 'desc' },
+      take: 6,
+    });
+    history.reverse();
+
     await this.prisma.message.create({ data: { discussionId, role: 'USER', content } });
 
     res.setHeader('Content-Type', 'text/event-stream');
@@ -153,11 +165,15 @@ export class DiscussionsService {
       ),
       diagnosis: predictions[0]?.label ?? null,
       confidence: predictions[0]?.confidence ?? null,
-      scanHistory30d: recentScans.map((s) => ({
+      // Bonus item (pesanDariTeam.md): this was called scanHistory30d but the
+      // query below has no date filter -- it's the last 10 scans, not a 30-day
+      // window. Renamed to match reality and PRD.md 7.4 ("10 pindai terakhir").
+      recentScans: recentScans.map((s) => ({
         label: (s.predictions as { label: string }[])[0]?.label,
         confidence: (s.predictions as { label: string; confidence: number }[])[0]?.confidence,
         daysAfterPlanting: daysAfterPlanting(discussion.scan.plant.plantedAt, s.capturedAt),
       })),
+      history: history.map((m) => ({ role: m.role, content: m.content })),
       question: content,
     };
 

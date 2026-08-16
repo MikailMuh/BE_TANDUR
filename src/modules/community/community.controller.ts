@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Commodity } from '@prisma/client';
 import { RATE_LIMITS } from '../../common/constants/rate-limits';
@@ -27,6 +27,10 @@ export class CommunityController {
   // Static/prefix-specific routes first, then `questions/:id*` — same
   // shadowing hazard as DiscussionsController.
   @Get('questions')
+  @ApiQuery({ name: 'commodity', enum: Commodity, required: false })
+  // `sort` is a TS string-union, not a Prisma enum, so its values are spelled
+  // out here -- keep in sync with the union on the parameter below.
+  @ApiQuery({ name: 'sort', enum: ['NEWEST', 'TOP', 'ACTIVE', 'UNANSWERED'], required: false })
   list(
     @Query('commodity') commodity?: Commodity,
     @Query('sort') sort?: 'NEWEST' | 'TOP' | 'ACTIVE' | 'UNANSWERED',
@@ -39,6 +43,7 @@ export class CommunityController {
   }
 
   @Get('search')
+  @ApiQuery({ name: 'commodity', enum: Commodity, required: false })
   search(
     @Query('q') q: string,
     @Query('commodity') commodity?: Commodity,
@@ -59,6 +64,7 @@ export class CommunityController {
   }
 
   @Get('tags')
+  @ApiQuery({ name: 'commodity', enum: Commodity, required: false })
   tags(@Query('commodity') commodity?: Commodity) {
     return this.questions.getTags(commodity);
   }
@@ -133,6 +139,7 @@ export class CommunityController {
   }
 
   @Get('questions/:id/replies')
+  @ApiQuery({ name: 'sort', enum: ['TOP', 'NEWEST'], required: false })
   listReplies(@Param('id') id: string, @Query('sort') sort?: 'TOP' | 'NEWEST') {
     return this.replies.list(id, sort);
   }
