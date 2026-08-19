@@ -2,6 +2,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Response } from 'express';
@@ -12,8 +13,51 @@ import { ErrorCode } from '../../common/constants/error-codes';
 const DAILY_QUOTA = 15; // API_DOCS.md section 4.3 + Lampiran B
 const SUGGESTED_PROMPTS = ['Bisa menular ke tanaman lain?', 'Berapa lama sampai pulih?'];
 
+/**
+ * ai-service answers a grounded question in roughly 6-9 seconds (8.6s measured
+ * end-to-end on 19 Aug 2026). 60s leaves headroom for a slow provider while
+ * still guaranteeing the client's EventSource is never left hanging forever.
+ */
+const AI_TIMEOUT_MS = 60_000;
+
+/** Response body of `POST /internal/rag/answer` -- see API_DOCS.md bagian G. */
+interface AiAnswer {
+  answer: string;
+  citations: {
+    title: string;
+    publisher: string;
+    year: number;
+    page: number | null;
+    url: string | null;
+  }[];
+  grounded: boolean;
+  provider: string | null;
+  usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+}
+
+/**
+ * Why ai-service failed. Kept as distinct reasons so each gets its own
+ * server-side log line instead of one catch-all. None of them reaches the
+ * client verbatim: API_DOCS.md bagian G is explicit that a 401 (our shared
+ * secret is wrong -- a config fault, not the user's) must not be forwarded, so
+ * every reason collapses to the single documented ALL_PROVIDERS_FAILED event.
+ */
+type AiFailureReason = 'UNAUTHORIZED' | 'PROVIDERS_FAILED' | 'BAD_STATUS' | 'TIMEOUT' | 'NETWORK';
+
+class AiServiceError extends Error {
+  constructor(
+    readonly reason: AiFailureReason,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'AiServiceError';
+  }
+}
+
 @Injectable()
 export class DiscussionsService {
+  private readonly logger = new Logger(DiscussionsService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   async start(userId: string, scanId: string) {
@@ -67,6 +111,11 @@ export class DiscussionsService {
           role: m.role,
           content: m.content,
           citations: m.citations,
+          // Also carried on the live `done` SSE event; repeated here so a
+          // reopened discussion still knows which answers were ungrounded
+          // ("tidak tahu") instead of rendering them as if they were sourced.
+          // null on USER rows -- ai-service only reports this for answers.
+          grounded: m.grounded,
           helpful: m.helpful,
           createdAt: m.createdAt,
         })),
@@ -107,14 +156,24 @@ export class DiscussionsService {
   }
 
   /**
-   * Proxies a streamed answer from ai-service (see ai-service/README.md for
-   * the exact SSE contract this mirrors) straight through to the client
-   * byte-for-byte, while also accumulating it to persist as a Message row
-   * once the `done` event arrives. On any failure reaching ai-service (not
-   * yet deployed in dev, network error, non-2xx), emits the documented
-   * ALL_PROVIDERS_FAILED fallback event instead of leaving the connection
-   * hanging. Controller calls this with @RawResponse() so envelope/
-   * idempotency interceptors don't touch the raw `res` stream.
+   * Answers a discussion message and delivers it to the client as SSE.
+   *
+   * ai-service does NOT stream: `POST /internal/rag/answer` returns one JSON
+   * body (verified against its own openapi.json -- `application/json`, schema
+   * `Jawaban`). The client contract in API_DOCS.md 4.3 is SSE, and Flutter is
+   * already built against it, so this method waits for that single JSON answer
+   * and then synthesises the documented event sequence from it. The answer is
+   * emitted as ONE `chunk`; it is deliberately not sliced into fake chunks,
+   * because pretending to stream text that arrived all at once would misreport
+   * where the latency actually is.
+   *
+   * The ASSISTANT row is persisted BEFORE the first event is written, so
+   * `start` and `done` can both carry the real `messageId` that API_DOCS.md
+   * requires -- previously the row was only created after the stream had
+   * finished, so no id existed at `start` time.
+   *
+   * Controller calls this with @RawResponse() so the envelope and idempotency
+   * interceptors leave the raw `res` stream alone.
    */
   async streamMessage(res: Response, userId: string, discussionId: string, content: string) {
     const discussion = await this.prisma.discussion.findFirst({
@@ -131,11 +190,10 @@ export class DiscussionsService {
       });
     }
 
-    // Team item #2 (API_DOCS_NEW.md "Yang belum bisa diselesaikan"): fetched
-    // BEFORE the new user message is inserted, so this is genuinely the six
-    // prior messages, not including the question being asked right now.
-    // Without this, follow-ups like "berapa lama sampai pulih?" -- which our
-    // own suggestedPrompts encourage -- lose all context on ai-service's side.
+    // Fetched BEFORE the new user message is inserted, so this is genuinely the
+    // six prior messages and not the question being asked right now. Without
+    // it, follow-ups like "berapa lama sampai pulih?" -- which our own
+    // suggestedPrompts encourage -- lose all context on ai-service's side.
     const history = await this.prisma.message.findMany({
       where: { discussionId },
       orderBy: { createdAt: 'desc' },
@@ -151,62 +209,55 @@ export class DiscussionsService {
     res.flushHeaders?.();
 
     const predictions = discussion.scan.predictions as { label: string; confidence: number }[];
-    const recentScans = await this.prisma.scan.findMany({
-      where: { plantId: discussion.scan.plantId, status: 'DONE' },
-      orderBy: { createdAt: 'desc' },
-      take: 10,
-    });
 
+    // Only the five fields ai-service actually declares in its `Permintaan`
+    // schema. daysAfterPlanting / confidence / recentScans used to be sent here
+    // and were silently dropped by Pydantic; they are removed rather than
+    // smuggled into `question`, because API_DOCS.md bagian G requires the
+    // user's question to reach the model unmodified.
     const payload = {
-      commodity: discussion.scan.plant.commodity,
-      daysAfterPlanting: daysAfterPlanting(
-        discussion.scan.plant.plantedAt,
-        discussion.scan.capturedAt,
-      ),
-      diagnosis: predictions[0]?.label ?? null,
-      confidence: predictions[0]?.confidence ?? null,
-      // Bonus item (pesanDariTeam.md): this was called scanHistory30d but the
-      // query below has no date filter -- it's the last 10 scans, not a 30-day
-      // window. Renamed to match reality and PRD.md 7.4 ("10 pindai terakhir").
-      recentScans: recentScans.map((s) => ({
-        label: (s.predictions as { label: string }[])[0]?.label,
-        confidence: (s.predictions as { label: string; confidence: number }[])[0]?.confidence,
-        daysAfterPlanting: daysAfterPlanting(discussion.scan.plant.plantedAt, s.capturedAt),
-      })),
-      history: history.map((m) => ({ role: m.role, content: m.content })),
       question: content,
+      commodity: discussion.scan.plant.commodity,
+      scanLabel: predictions[0]?.label ?? null,
+      discussionId,
+      history: history.map((m) => ({
+        role: m.role === 'USER' ? 'user' : 'assistant',
+        content: m.content,
+      })),
     };
 
     try {
-      const upstream = await fetch(`${process.env.AI_SERVICE_BASE_URL}/internal/rag/answer`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${process.env.AI_SERVICE_SHARED_SECRET ?? ''}`,
-        },
-        body: JSON.stringify(payload),
-      });
-      if (!upstream.ok || !upstream.body)
-        throw new Error(`ai-service responded ${upstream.status}`);
+      const { answer, latencyMs } = await this.askAiService(payload);
+      const totalTokens = this.totalTokens(answer.usage);
 
-      const acc = await this.pipeSseAndAccumulate(upstream.body, res);
-      if (acc.content) {
-        await this.prisma.message.create({
-          data: {
-            discussionId,
-            role: 'ASSISTANT',
-            content: acc.content,
-            citations: acc.citations ?? undefined,
-            suggestedPrompts: acc.suggestions,
-            model: acc.model,
-            totalTokens: acc.totalTokens,
-            latencyMs: acc.latencyMs,
-          },
-        });
-      }
-    } catch {
+      const message = await this.prisma.message.create({
+        data: {
+          discussionId,
+          role: 'ASSISTANT',
+          content: answer.answer,
+          citations: answer.citations,
+          // `grounded: false` alongside empty citations is an honest "tidak
+          // tahu", not an error -- stored and shown like any other answer.
+          grounded: answer.grounded,
+          model: answer.provider ?? undefined,
+          totalTokens,
+          latencyMs,
+        },
+      });
+
+      this.writeSseEvent(res, 'start', { messageId: message.id, model: answer.provider });
+      this.writeSseEvent(res, 'chunk', { text: answer.answer });
+      this.writeSseEvent(res, 'citations', { citations: answer.citations });
+      this.writeSseEvent(res, 'done', {
+        messageId: message.id,
+        grounded: answer.grounded,
+        totalTokens,
+        latencyMs,
+      });
+    } catch (err) {
+      this.logFailure(err, discussionId);
       this.writeSseEvent(res, 'error', {
-        code: 'ALL_PROVIDERS_FAILED',
+        code: ErrorCode.ALL_PROVIDERS_FAILED,
         msg: 'Asisten sedang tidak bisa dihubungi. Pertanyaanmu tersimpan dan akan dijawab begitu layanan pulih.',
       });
     } finally {
@@ -214,60 +265,85 @@ export class DiscussionsService {
     }
   }
 
-  /** Reads the upstream SSE body, forwarding every chunk verbatim to `res` while accumulating `chunk`/`citations`/`suggestions`/`done` payloads for persistence. */
-  private async pipeSseAndAccumulate(body: ReadableStream<Uint8Array>, res: Response) {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let content = '';
-    let citations: unknown = null;
-    let suggestions: string[] = [];
-    let model: string | undefined;
-    let totalTokens: number | undefined;
-    let latencyMs: number | undefined;
+  /**
+   * Calls ai-service and returns its parsed answer plus the round-trip time.
+   * Each failure mode becomes a distinct `AiServiceError` reason so the caller
+   * can log them apart. The shared secret is never put into any thrown or
+   * logged message.
+   */
+  private async askAiService(payload: unknown): Promise<{ answer: AiAnswer; latencyMs: number }> {
+    // AI_SERVICE_BASE_URL is configured with a trailing slash; leaving it in
+    // builds `//internal/rag/answer`, which the service answers with 404.
+    const baseUrl = (process.env.AI_SERVICE_BASE_URL ?? '').replace(/\/+$/, '');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
+    const startedAt = Date.now();
 
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const text = decoder.decode(value, { stream: true });
-      buffer += text;
-      res.write(text);
+    try {
+      const upstream = await fetch(`${baseUrl}/internal/rag/answer`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${process.env.AI_SERVICE_SHARED_SECRET ?? ''}`,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
 
-      let sepIdx: number;
-      while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
-        const block = buffer.slice(0, sepIdx);
-        buffer = buffer.slice(sepIdx + 2);
-        const parsed = this.parseSseBlock(block);
-        if (!parsed) continue;
-        if (parsed.event === 'chunk' && typeof parsed.data.text === 'string')
-          content += parsed.data.text;
-        else if (parsed.event === 'citations') citations = parsed.data.citations ?? null;
-        else if (parsed.event === 'suggestions')
-          suggestions = (parsed.data.prompts as string[]) ?? [];
-        else if (parsed.event === 'start') model = parsed.data.model as string | undefined;
-        else if (parsed.event === 'done') {
-          totalTokens = parsed.data.totalTokens as number | undefined;
-          latencyMs = parsed.data.latencyMs as number | undefined;
-        }
+      if (upstream.status === 401) {
+        throw new AiServiceError(
+          'UNAUTHORIZED',
+          'ai-service rejected our shared secret (401) -- a deployment/config fault on our side, not a user error.',
+        );
       }
-    }
+      if (upstream.status === 503) {
+        throw new AiServiceError(
+          'PROVIDERS_FAILED',
+          'ai-service responded 503: all LLM providers failed.',
+        );
+      }
+      if (!upstream.ok) {
+        throw new AiServiceError('BAD_STATUS', `ai-service responded ${upstream.status}.`);
+      }
 
-    return { content, citations, suggestions, model, totalTokens, latencyMs };
+      const answer = (await upstream.json()) as AiAnswer;
+      return { answer, latencyMs: Date.now() - startedAt };
+    } catch (err) {
+      if (err instanceof AiServiceError) throw err;
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new AiServiceError('TIMEOUT', `ai-service did not answer within ${AI_TIMEOUT_MS}ms.`);
+      }
+      throw new AiServiceError(
+        'NETWORK',
+        `Could not reach ai-service: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
-  private parseSseBlock(block: string): { event: string; data: Record<string, unknown> } | null {
-    let event = 'message';
-    let dataLine = '';
-    for (const line of block.split('\n')) {
-      if (line.startsWith('event:')) event = line.slice(6).trim();
-      else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+  /** One log line per reason, so a wrong secret is never mistaken for a dead provider. */
+  private logFailure(err: unknown, discussionId: string) {
+    const reason = err instanceof AiServiceError ? err.reason : 'UNKNOWN';
+    const detail = err instanceof Error ? err.message : String(err);
+    const line = `discussion=${discussionId} reason=${reason}: ${detail}`;
+
+    // UNAUTHORIZED / BAD_STATUS / UNKNOWN mean we shipped something wrong and
+    // need to act; the rest are upstream conditions we can only wait out.
+    if (reason === 'UNAUTHORIZED' || reason === 'BAD_STATUS' || reason === 'UNKNOWN') {
+      this.logger.error(line);
+    } else {
+      this.logger.warn(line);
     }
-    if (!dataLine) return null;
-    try {
-      return { event, data: JSON.parse(dataLine) as Record<string, unknown> };
-    } catch {
-      return null;
+  }
+
+  /** ai-service sends `total_tokens`; fall back to summing the halves if it ever stops. */
+  private totalTokens(usage: AiAnswer['usage']): number | undefined {
+    if (typeof usage?.total_tokens === 'number') return usage.total_tokens;
+    if (typeof usage?.prompt_tokens === 'number' && typeof usage?.completion_tokens === 'number') {
+      return usage.prompt_tokens + usage.completion_tokens;
     }
+    return undefined;
   }
 
   private writeSseEvent(res: Response, event: string, data: unknown) {

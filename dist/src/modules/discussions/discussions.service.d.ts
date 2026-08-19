@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { PrismaService } from '../../prisma/prisma.service';
 export declare class DiscussionsService {
     private readonly prisma;
+    private readonly logger;
     constructor(prisma: PrismaService);
     start(userId: string, scanId: string): Promise<{
         msg: string;
@@ -27,6 +28,7 @@ export declare class DiscussionsService {
                 role: import(".prisma/client").$Enums.MessageRole;
                 content: string;
                 citations: import("@prisma/client/runtime/library").JsonValue;
+                grounded: boolean | null;
                 helpful: boolean | null;
                 createdAt: Date;
             }[];
@@ -46,7 +48,8 @@ export declare class DiscussionsService {
     }>;
     private countUsedToday;
     streamMessage(res: Response, userId: string, discussionId: string, content: string): Promise<void>;
-    private pipeSseAndAccumulate;
-    private parseSseBlock;
+    private askAiService;
+    private logFailure;
+    private totalTokens;
     private writeSseEvent;
 }

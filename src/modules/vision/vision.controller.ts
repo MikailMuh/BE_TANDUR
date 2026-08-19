@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
-import { ApiQuery, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { ApiBody, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Commodity } from '@prisma/client';
 import { RATE_LIMITS } from '../../common/constants/rate-limits';
@@ -26,9 +26,13 @@ export class VisionController {
     return this.vision.createSignedUploadUrl(user.userId, dto);
   }
 
+  // Always 503: there is no ai-service endpoint behind this and no worker to
+  // run it. @HttpCode(202) went away with the job row -- see
+  // VisionService.classifyFallback for why this rejects instead of enqueuing.
   @Post('vision/classify')
-  @HttpCode(202)
-  classify(@CurrentUser() user: AuthenticatedUser, @Body() dto: ClassifyDto) {
-    return this.vision.classifyFallback(user.userId, dto);
+  @ApiBody({ type: ClassifyDto })
+  @ApiResponse({ status: 503, description: 'Klasifikasi sisi server belum tersedia.' })
+  classify() {
+    return this.vision.classifyFallback();
   }
 }

@@ -33,8 +33,8 @@ let VisionController = class VisionController {
     createSignedUrl(user, dto) {
         return this.vision.createSignedUploadUrl(user.userId, dto);
     }
-    classify(user, dto) {
-        return this.vision.classifyFallback(user.userId, dto);
+    classify() {
+        return this.vision.classifyFallback();
     }
 };
 exports.VisionController = VisionController;
@@ -59,12 +59,11 @@ __decorate([
 ], VisionController.prototype, "createSignedUrl", null);
 __decorate([
     (0, common_1.Post)('vision/classify'),
-    (0, common_1.HttpCode)(202),
-    openapi.ApiResponse({ status: 202 }),
-    __param(0, (0, current_user_decorator_1.CurrentUser)()),
-    __param(1, (0, common_1.Body)()),
+    (0, swagger_1.ApiBody)({ type: classify_dto_1.ClassifyDto }),
+    (0, swagger_1.ApiResponse)({ status: 503, description: 'Klasifikasi sisi server belum tersedia.' }),
+    openapi.ApiResponse({ status: 201 }),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, classify_dto_1.ClassifyDto]),
+    __metadata("design:paramtypes", []),
     __metadata("design:returntype", void 0)
 ], VisionController.prototype, "classify", null);
 exports.VisionController = VisionController = __decorate([

@@ -1,13 +1,10 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Commodity } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../common/storage/storage.service';
 import { ErrorCode } from '../../common/constants/error-codes';
 import { SignedUrlDto } from './dto/signed-url.dto';
-import { ClassifyDto } from './dto/classify.dto';
-
-const CLASSIFY_DAILY_QUOTA = 15; // Lampiran B does not split this from the discussion quota explicitly; mirrored here per-endpoint until product clarifies (Q2 in PRD.md section 12 territory).
 
 @Injectable()
 export class VisionService {
@@ -55,29 +52,25 @@ export class VisionService {
     };
   }
 
-  /** Server-side fallback for devices that couldn't load the on-device TFLite model (API_DOCS.md section 4.2). Enqueues a ClassifyJob; a BullMQ worker (wired once Redis credentials exist -- see backend/.env.example) calls ai-service's /internal/vision/classify and writes the resulting Scan. */
-  async classifyFallback(userId: string, dto: ClassifyDto) {
-    const usedToday = await this.prisma.classifyJob.count({
-      where: { userId, createdAt: { gte: this.startOfTodayUtc() } },
+  /**
+   * Server-side fallback for devices that couldn't load the on-device TFLite
+   * model (API_DOCS.md section 4.2). It is NOT available.
+   *
+   * ai-service exposes exactly three endpoints -- `/health`, `/internal/ping`
+   * and `/internal/rag/answer` (confirmed from its openapi.json on 19 Aug 2026,
+   * and API_DOCS.md bagian G states the RAG endpoint is the only one the
+   * backend calls). There is no classification endpoint to forward to, and no
+   * BullMQ queue is wired in this codebase either.
+   *
+   * So this rejects at request time instead of accepting a ClassifyJob row that
+   * nothing would ever pick up. Accepting the job would return 202 and leave
+   * the client polling forever for a result that cannot arrive; a 503 tells it
+   * immediately to fall back to asking the user to retry on-device.
+   */
+  classifyFallback(): never {
+    throw new ServiceUnavailableException({
+      msg: 'Klasifikasi di server belum tersedia. Coba ulangi pemindaian di perangkat.',
+      code: ErrorCode.VISION_FALLBACK_UNAVAILABLE,
     });
-    if (usedToday >= CLASSIFY_DAILY_QUOTA) {
-      throw new ForbiddenException({
-        msg: `Kuota harian habis (${CLASSIFY_DAILY_QUOTA}/${CLASSIFY_DAILY_QUOTA}). Coba lagi besok.`,
-        code: ErrorCode.QUOTA_EXCEEDED,
-      });
-    }
-
-    const job = await this.prisma.classifyJob.create({
-      data: { userId, commodity: dto.commodity, imageUrl: dto.imageUrl },
-    });
-    // TODO(Slice 10 / infra): enqueue `job.id` onto a BullMQ queue once REDIS_URL
-    // is configured; a worker process calls ai-service and updates this row.
-    return { msg: 'Sedang diproses', data: { jobId: job.id, estimatedSeconds: 4 } };
-  }
-
-  private startOfTodayUtc(): Date {
-    const d = new Date();
-    d.setUTCHours(0, 0, 0, 0);
-    return d;
   }
 }

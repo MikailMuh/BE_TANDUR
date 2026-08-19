@@ -2,7 +2,6 @@ import { Commodity } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../common/storage/storage.service';
 import { SignedUrlDto } from './dto/signed-url.dto';
-import { ClassifyDto } from './dto/classify.dto';
 export declare class VisionService {
     private readonly prisma;
     private readonly storage;
@@ -32,12 +31,5 @@ export declare class VisionService {
             expiresIn: number;
         };
     }>;
-    classifyFallback(userId: string, dto: ClassifyDto): Promise<{
-        msg: string;
-        data: {
-            jobId: string;
-            estimatedSeconds: number;
-        };
-    }>;
-    private startOfTodayUtc;
+    classifyFallback(): never;
 }

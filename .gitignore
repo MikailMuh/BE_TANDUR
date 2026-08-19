@@ -1,5 +1,6 @@
 .env
 .env.example
+.env.ai-service
 node_modules/
 "node_modules/" 
 SourceOfTruth/

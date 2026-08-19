@@ -689,6 +689,10 @@ model Message {
   role         MessageRole
   content      String
   citations    Json? // [{title, publisher, year, page, url}]
+  // ai-service reports whether the answer was actually supported by retrieved
+  // corpus chunks. `false` is an honest "tidak tahu", not an error -- it is
+  // still stored and shown (API_DOCS.md bagian G).
+  grounded     Boolean?
   suggestedPrompts String[] @default([])
   helpful      Boolean?
   model        String?

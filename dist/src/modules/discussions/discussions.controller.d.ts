@@ -40,6 +40,7 @@ export declare class DiscussionsController {
                 role: import(".prisma/client").$Enums.MessageRole;
                 content: string;
                 citations: import("@prisma/client/runtime/library").JsonValue;
+                grounded: boolean | null;
                 helpful: boolean | null;
                 createdAt: Date;
             }[];
