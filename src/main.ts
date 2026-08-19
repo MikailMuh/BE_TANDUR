@@ -114,7 +114,11 @@ async function bootstrap() {
   }
 
   const port = Number(process.env.PORT ?? 3000);
-  await app.listen(port);
+  app.enableCors({
+  origin: process.env.ALLOWED_ORIGINS?.split(',') ?? true,
+  credentials: true,
+});
+  await app.listen(port, '0.0.0.0');
   // eslint-disable-next-line no-console
   console.log(`TANDUR API listening on :${port}/${apiPrefix}`);
 }
