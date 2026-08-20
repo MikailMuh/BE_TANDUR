@@ -135,6 +135,11 @@ export class AssessmentService {
     });
     if (!quiz) throw new NotFoundException({ msg: 'Kuis tidak ditemukan.' });
 
+    const previousPassedAttempt = await this.prisma.quizAttempt.findFirst({
+      where: { userId, quizId, passed: true },
+    });
+    const isFirstPass = !previousPassedAttempt;
+
     const { correctCount, totalCount, score } = this.grade(quiz.questions, dto.answers);
     const passed = score >= quiz.passThreshold;
 
@@ -157,14 +162,28 @@ export class AssessmentService {
       };
     }
 
-    const xpEarned = QUIZ_PASS_XP;
-    const xp = await this.gamification.awardXp(
-      userId,
-      xpEarned,
-      XpReason.QUIZ_PASSED,
-      'QUIZ',
-      quizId,
-    );
+    // Guard against duplicate XP awards at the caller level rather than inside
+    // GamificationService.awardXp because other XP triggers (e.g. daily scans, community replies)
+    // are legitimately repeatable. Filtering globally inside awardXp would block those valid rewards.
+    let xpEarned = 0;
+    let totalXp = 0;
+
+    if (isFirstPass) {
+      xpEarned = QUIZ_PASS_XP;
+      const xp = await this.gamification.awardXp(
+        userId,
+        xpEarned,
+        XpReason.QUIZ_PASSED,
+        'QUIZ',
+        quizId,
+      );
+      totalXp = xp.totalXp;
+    } else {
+      const profile = await this.gamification.getOrCreateProfile(userId);
+      xpEarned = 0;
+      totalXp = profile.totalXp;
+    }
+
     const unitCompleted = await this.learning.markUnitCompletedIfDone(userId, quiz.unitId);
     const currentUnit = await this.prisma.unit.findUnique({ where: { id: quiz.unitId } });
     const nextUnit = currentUnit
@@ -184,7 +203,7 @@ export class AssessmentService {
         livesSpent,
         livesRemaining,
         xpEarned,
-        totalXp: xp.totalXp,
+        totalXp,
         unitCompleted,
         nextUnitId: nextUnit?.id ?? null,
       },
@@ -252,6 +271,11 @@ export class AssessmentService {
       throw new BadRequestException({ msg: 'Waktu ujian sudah habis.' });
     }
 
+    const previousPassedAttempt = await this.prisma.finalTestAttempt.findFirst({
+      where: { userId, testId, passed: true },
+    });
+    const isFirstPass = !previousPassedAttempt;
+
     const { correctCount, totalCount, score } = this.grade(test.questions, dto.answers);
     const passed = score >= test.passThreshold;
     const stars = score >= 90 ? 3 : score >= 80 ? 2 : 1;
@@ -290,13 +314,28 @@ export class AssessmentService {
       };
     }
 
-    const xp = await this.gamification.awardXp(
-      userId,
-      FINAL_TEST_PASS_XP,
-      XpReason.FINAL_TEST_PASSED,
-      'FINAL_TEST',
-      testId,
-    );
+    // Guard against duplicate XP awards at the caller level rather than inside
+    // GamificationService.awardXp because other XP triggers (e.g. daily scans, community replies)
+    // are legitimately repeatable. Filtering globally inside awardXp would block those valid rewards.
+    let xpEarned = 0;
+    let totalXp = 0;
+
+    if (isFirstPass) {
+      xpEarned = FINAL_TEST_PASS_XP;
+      const xp = await this.gamification.awardXp(
+        userId,
+        xpEarned,
+        XpReason.FINAL_TEST_PASSED,
+        'FINAL_TEST',
+        testId,
+      );
+      totalXp = xp.totalXp;
+    } else {
+      const profile = await this.gamification.getOrCreateProfile(userId);
+      xpEarned = 0;
+      totalXp = profile.totalXp;
+    }
+
     await this.learning.markLevelCompleted(userId, test.levelId, stars);
 
     const level = await this.prisma.level.findUnique({ where: { id: test.levelId } });
@@ -317,8 +356,8 @@ export class AssessmentService {
         totalCount,
         passed: true,
         stars,
-        xpEarned: FINAL_TEST_PASS_XP,
-        totalXp: xp.totalXp,
+        xpEarned,
+        totalXp,
         levelCompleted: true,
         nextLevelId: nextLevel?.id ?? null,
         badgeEarned: badge?.code ?? null,

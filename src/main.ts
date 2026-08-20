@@ -115,9 +115,25 @@ async function bootstrap() {
 
   const port = Number(process.env.PORT ?? 3000);
   app.enableCors({
-  origin: process.env.ALLOWED_ORIGINS?.split(',') ?? true,
-  credentials: true,
-});
+    origin: process.env.ALLOWED_ORIGINS?.split(',') ?? true,
+    credentials: true,
+  });
+
+  // Fail fast during startup if required AI service environment variables are missing.
+  // Misconfiguration should not be masked as upstream network or service downtime.
+  const missingAiEnv: string[] = [];
+  if (!process.env.AI_SERVICE_BASE_URL) {
+    missingAiEnv.push('AI_SERVICE_BASE_URL');
+  }
+  if (!process.env.AI_SERVICE_SHARED_SECRET) {
+    missingAiEnv.push('AI_SERVICE_SHARED_SECRET');
+  }
+  if (missingAiEnv.length > 0) {
+    throw new Error(
+      `Missing required environment variable(s): ${missingAiEnv.join(', ')}. Stopping startup to prevent false network failure attribution.`,
+    );
+  }
+
   await app.listen(port, '0.0.0.0');
   // eslint-disable-next-line no-console
   console.log(`TANDUR API listening on :${port}/${apiPrefix}`);

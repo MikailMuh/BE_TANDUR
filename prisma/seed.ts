@@ -78,32 +78,95 @@ async function main() {
   // Materi, latihan, ujian unit, dan ujian petak ada di prisma/curriculum/*.
   const curriculum = await seedCurriculum(prisma);
 
-  // Cabai v1.0.0, trained 2026-08-14 (PRD.md 7.3.1). Without this row
-  // GET /api/vision/model?commodity=CABAI 404s and Save Scan has nothing to
-  // reference for thresholds -- both are exercised constantly via Swagger.
-  await prisma.visionModel.upsert({
-    where: { commodity_version: { commodity: 'CABAI', version: '1.0.0' } },
-    update: {},
-    create: {
-      commodity: 'CABAI',
-      version: '1.0.0',
-      fileUrl: 'https://cdn.tandur.id/ml/cabai_v100_fp16.tflite',
-      sha256: '9f2c000000000000000000000000000000000000000000000000000000000',
-      bytes: 6000000,
+  // Vision models v1.0.0, trained 2026-08-14 (PRD.md 7.3.1). Without these rows,
+  // GET /api/vision/model?commodity=... returns 404 and Save Scan cannot resolve thresholds.
+  const CDN = 'https://znsifcxggkbvpbcstawe.supabase.co/storage/v1/object/public/models';
+
+  const visionModels = [
+    {
+      commodity: 'CABAI' as const,
+      fileUrl: `${CDN}/cabai/cabai_v100_fp16.tflite`,
+      sha256: '0c8b84f896736fb0b63645ef60585f1b528e46137d524919802620e5a74facc5',
+      bytes: 5996812,
       inputSize: 224,
+      // Array order is a contract: model output layer indices map directly to these labels.
+      labels: ['BERCAK_DAUN', 'SEHAT', 'VIRUS_KUNING_KERITING'],
+      healthyConfidenceThreshold: 0.85,
+      note: 'Akurasi uji 90,16% dari 61 foto saja. Foto daun tunggal latar polos, BELUM diuji pada foto lapangan asli.',
+    },
+    {
+      commodity: 'TERONG' as const,
+      fileUrl: `${CDN}/terong/terong_v100_fp16.tflite`,
+      sha256: '3c301079ce022e89d46a467fdeb4a059b480200507699ea0b1aa5e009d54f748',
+      bytes: 5995556,
+      inputSize: 224,
+      // Array order is a contract: model output layer indices map directly to these labels.
+      labels: [
+        'SEHAT',
+        'HAMA_SERANGGA',
+        'BERCAK_DAUN',
+        'VIRUS_MOSAIK',
+        'DAUN_KERDIL',
+        'EMBUN_TEPUNG_PUTIH',
+        'LAYU',
+      ],
+      healthyConfidenceThreshold: 0.9,
+      note: 'Akurasi uji 86,27% dari 204 foto.',
+    },
+    {
+      commodity: 'PADI' as const,
+      fileUrl: `${CDN}/padi/padi_v100_fp16.tflite`,
+      sha256: 'c8ab7da9e5d4387c6b1befc737252f3d470e834e370916a16df4bf379aa8c5ab',
+      bytes: 5987608,
+      inputSize: 320, // Padi model uses 320x320 input dimensions, distinct from Cabai/Terong 224x224.
+      // Array order is a contract: model output layer indices map directly to these labels.
+      labels: ['BERCAK_COKELAT', 'BLAS_DAUN', 'SEHAT'],
+      healthyConfidenceThreshold: 0.9,
+      note: 'Akurasi uji 90,89% dari 417 foto. Hanya mengenali 3 kondisi; tungro, hispa, dan hawar tidak dikenali.',
+    },
+  ];
+
+  for (const vm of visionModels) {
+    const modelData = {
+      commodity: vm.commodity,
+      version: '1.0.0',
+      fileUrl: vm.fileUrl,
+      sha256: vm.sha256,
+      bytes: vm.bytes,
+      inputSize: vm.inputSize,
       inputDtype: 'float32',
       quantization: 'FLOAT16',
-      labels: ['BERCAK_DAUN', 'SEHAT', 'VIRUS_KUNING_KERITING'],
+      labels: vm.labels,
       confidenceThreshold: 0.7,
-      healthyConfidenceThreshold: 0.85,
-      // Measured on the 61-image lab test split only; PRD.md 7.3.1 flags this
-      // explicitly as not yet validated on real field photos.
+      healthyConfidenceThreshold: vm.healthyConfidenceThreshold,
       fieldTestAccuracy: null,
-      note: 'Test akurasi 90.16% (55/61), lab split. Belum diuji foto lapangan.',
+      note: vm.note,
       rolloutPercent: 100,
       releasedAt: new Date('2026-08-14T00:00:00Z'),
-    },
-  });
+    };
+
+    // The update block must be explicitly populated so re-running the seed corrects existing corrupt
+    // or outdated model records rather than silently leaving invalid metadata in place.
+    await prisma.visionModel.upsert({
+      where: { commodity_version: { commodity: vm.commodity, version: '1.0.0' } },
+      update: {
+        fileUrl: vm.fileUrl,
+        sha256: vm.sha256,
+        bytes: vm.bytes,
+        inputSize: vm.inputSize,
+        inputDtype: 'float32',
+        quantization: 'FLOAT16',
+        labels: vm.labels,
+        confidenceThreshold: 0.7,
+        healthyConfidenceThreshold: vm.healthyConfidenceThreshold,
+        fieldTestAccuracy: null,
+        note: vm.note,
+        rolloutPercent: 100,
+        releasedAt: new Date('2026-08-14T00:00:00Z'),
+      },
+      create: modelData,
+    });
+  }
 
   await prisma.badge.createMany({
     skipDuplicates: true,
@@ -147,7 +210,7 @@ async function main() {
     `Seed selesai: onboarding slides + commodity info + kurikulum (${curriculum.levels} petak, ` +
       `${curriculum.unitCount} unit, ${curriculum.lessonCount} lesson, ` +
       `${curriculum.exerciseCount} soal latihan, ${curriculum.quizCount} ujian unit) + ` +
-      `vision model (CABAI v1.0.0) + badges.`,
+      `vision models (CABAI, TERONG, PADI v1.0.0) + badges.`,
   );
 }
 

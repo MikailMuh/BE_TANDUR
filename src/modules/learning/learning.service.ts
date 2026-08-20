@@ -280,6 +280,11 @@ export class LearningService {
       });
     }
 
+    const existingProgress = await this.prisma.lessonProgress.findUnique({
+      where: { userId_lessonId: { userId, lessonId } },
+    });
+    const isFirstCompletion = existingProgress?.status !== STATUS.COMPLETED;
+
     await this.prisma.lessonProgress.upsert({
       where: { userId_lessonId: { userId, lessonId } },
       update: {
@@ -296,13 +301,33 @@ export class LearningService {
       },
     });
 
-    const xp = await this.gamification.awardXp(
-      userId,
-      lesson.xpReward,
-      XpReason.LESSON_COMPLETED,
-      'LESSON',
-      lessonId,
-    );
+    // Guard against duplicate XP awards at the caller level rather than inside
+    // GamificationService.awardXp because other XP triggers (e.g. daily scans, community replies)
+    // are legitimately repeatable. Filtering globally inside awardXp would block those valid rewards.
+    let xpEarned = 0;
+    let totalXp = 0;
+    let streakDays = 0;
+    let streakExtended = false;
+
+    if (isFirstCompletion) {
+      const xp = await this.gamification.awardXp(
+        userId,
+        lesson.xpReward,
+        XpReason.LESSON_COMPLETED,
+        'LESSON',
+        lessonId,
+      );
+      xpEarned = lesson.xpReward;
+      totalXp = xp.totalXp;
+      streakDays = xp.streakDays;
+      streakExtended = xp.streakExtended;
+    } else {
+      const profile = await this.gamification.getOrCreateProfile(userId);
+      xpEarned = 0;
+      totalXp = profile.totalXp;
+      streakDays = profile.streakDays;
+      streakExtended = false;
+    }
 
     const nextLesson = await this.prisma.lesson.findFirst({
       where: { unitId: lesson.unitId, order: { gt: lesson.order } },
@@ -314,10 +339,10 @@ export class LearningService {
       msg: 'Lesson selesai',
       data: {
         lessonId,
-        xpEarned: lesson.xpReward,
-        totalXp: xp.totalXp,
-        streakDays: xp.streakDays,
-        streakExtended: xp.streakExtended,
+        xpEarned,
+        totalXp,
+        streakDays,
+        streakExtended,
         nextLessonId: nextLesson?.id ?? null,
         unitCompleted,
         levelCompleted: false,
