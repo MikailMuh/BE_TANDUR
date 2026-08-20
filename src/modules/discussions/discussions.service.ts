@@ -210,6 +210,28 @@ export class DiscussionsService {
 
     const predictions = discussion.scan.predictions as { label: string; confidence: number }[];
 
+    let scanLabel: string | null = null;
+    const topPrediction = predictions[0];
+    if (topPrediction && discussion.scan.modelVersion) {
+      const visionModel = await this.prisma.visionModel.findUnique({
+        where: {
+          commodity_version: {
+            commodity: discussion.scan.plant.commodity,
+            version: discussion.scan.modelVersion,
+          },
+        },
+      });
+
+      // The confidence threshold belongs to the model manifest and differs across commodities and releases.
+      // If the top prediction confidence is below the manifest threshold (or if no matching VisionModel exists),
+      // we pass null for scanLabel so the AI assistant admits uncertainty instead of hallucinating details
+      // about an unverified condition. Consequently, for questions like "is this dangerous?", the assistant
+      // will truthfully respond that it does not know, as "this" has no confident diagnosis when scanning fails.
+      if (visionModel && topPrediction.confidence >= visionModel.confidenceThreshold) {
+        scanLabel = topPrediction.label;
+      }
+    }
+
     // Only the five fields ai-service actually declares in its `Permintaan`
     // schema. daysAfterPlanting / confidence / recentScans used to be sent here
     // and were silently dropped by Pydantic; they are removed rather than
@@ -218,7 +240,7 @@ export class DiscussionsService {
     const payload = {
       question: content,
       commodity: discussion.scan.plant.commodity,
-      scanLabel: predictions[0]?.label ?? null,
+      scanLabel,
       discussionId,
       history: history.map((m) => ({
         role: m.role === 'USER' ? 'user' : 'assistant',

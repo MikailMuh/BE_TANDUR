@@ -67,6 +67,15 @@ export class AssessmentService {
     const lesson = await this.prisma.lesson.findUnique({ where: { id: lessonId } });
     const xpEarned = Math.round((correctCount / totalCount) * (lesson?.xpReward ?? 10) * 1.5);
 
+    // Read before writing: once the submission below exists, "have they done this
+    // before?" can no longer be answered. Same duplicate-XP hole as the lesson,
+    // quiz, and final-test paths -- resubmitting the same exercise paid out every
+    // single time.
+    const previousSubmission = await this.prisma.exerciseSubmission.findFirst({
+      where: { userId, lessonId },
+    });
+    const isFirstSubmission = !previousSubmission;
+
     await this.prisma.exerciseSubmission.create({
       data: {
         userId,
@@ -82,16 +91,27 @@ export class AssessmentService {
       update: { status: 'COMPLETED', completedAt: new Date() },
       create: { userId, lessonId, status: 'COMPLETED', completedAt: new Date() },
     });
-    await this.gamification.awardXp(
-      userId,
-      xpEarned,
-      XpReason.EXERCISE_COMPLETED,
-      'LESSON',
-      lessonId,
-    );
+    // Retrying an exercise stays allowed and is still recorded and still graded --
+    // only the payout is once. Note the consequence: XP is proportional to score,
+    // so a weak first attempt locks in weak XP. That is a product decision, not a
+    // technical one; paying the difference on improvement would need the existing
+    // transaction to be adjusted rather than a second one inserted.
+    const xpAwarded = isFirstSubmission ? xpEarned : 0;
+    if (isFirstSubmission) {
+      await this.gamification.awardXp(
+        userId,
+        xpEarned,
+        XpReason.EXERCISE_COMPLETED,
+        'LESSON',
+        lessonId,
+      );
+    }
     if (lesson) await this.learning.markUnitCompletedIfDone(userId, lesson.unitId);
 
-    return { msg: 'Jawaban dinilai', data: { score, correctCount, totalCount, xpEarned, results } };
+    return {
+      msg: 'Jawaban dinilai',
+      data: { score, correctCount, totalCount, xpEarned: xpAwarded, results },
+    };
   }
 
   async getUnitQuiz(userId: string, quizId: string) {

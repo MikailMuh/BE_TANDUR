@@ -66,20 +66,40 @@ export class GamificationService {
     }
 
     const totalXp = profile.totalXp + amount;
-    await this.prisma.$transaction([
-      this.prisma.gamificationProfile.update({
-        where: { userId },
-        data: {
-          totalXp,
-          level: this.levelFromXp(totalXp),
-          streakDays,
-          lastActivityDate: new Date(`${today}T00:00:00Z`),
-        },
-      }),
-      this.prisma.xpTransaction.create({
-        data: { userId, amount, reason, referenceType, referenceId },
-      }),
-    ]);
+    try {
+      await this.prisma.$transaction([
+        this.prisma.gamificationProfile.update({
+          where: { userId },
+          data: {
+            totalXp,
+            level: this.levelFromXp(totalXp),
+            streakDays,
+            lastActivityDate: new Date(`${today}T00:00:00Z`),
+          },
+        }),
+        this.prisma.xpTransaction.create({
+          data: { userId, amount, reason, referenceType, referenceId },
+        }),
+      ]);
+    } catch (err) {
+      // P2002 here means the unique index on (userId, reason, referenceType,
+      // referenceId) rejected the row: this exact reward has already been paid.
+      // It is reached only by a genuine race -- two requests for the same reward
+      // landing in the same instant, both having passed the caller's own guard.
+      //
+      // Because the whole transaction rolls back, the profile was not touched
+      // either, so returning the profile as it stands is the truth. Repeating a
+      // lesson is not an error, so this must not surface as one.
+      if (!this.isDuplicateXpAward(err)) throw err;
+      const current = await this.getOrCreateProfile(userId);
+      return {
+        totalXp: current.totalXp,
+        level: this.levelFromXp(current.totalXp),
+        xpToNextLevel: XP_PER_LEVEL - (current.totalXp % XP_PER_LEVEL),
+        streakDays: current.streakDays,
+        streakExtended: false,
+      };
+    }
 
     return {
       totalXp,
@@ -228,6 +248,22 @@ export class GamificationService {
       create: { userId, badgeId: badge.id, earnedAt: new Date() },
     });
     return badge;
+  }
+
+  /**
+   * True when an error is the unique-index violation on XpTransaction's reference
+   * columns. Matched structurally rather than with `instanceof
+   * PrismaClientKnownRequestError` so it keeps working across Prisma client
+   * regenerations, and narrowed to this one index so an unrelated P2002
+   * elsewhere is never swallowed.
+   */
+  private isDuplicateXpAward(err: unknown): boolean {
+    if (typeof err !== 'object' || err === null) return false;
+    const e = err as { code?: unknown; meta?: { target?: unknown } };
+    if (e.code !== 'P2002') return false;
+    const target = e.meta?.target;
+    const fields = Array.isArray(target) ? target.map(String) : [String(target ?? '')];
+    return fields.some((f) => f.includes('referenceId'));
   }
 
   private levelFromXp(totalXp: number): number {

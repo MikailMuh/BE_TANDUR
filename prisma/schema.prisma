@@ -535,6 +535,14 @@ model XpTransaction {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+  // Closes the read-then-write race in the XP guards: two requests arriving in the
+  // same millisecond both read "not yet awarded" and both pay out. The database is
+  // the only place that can settle that, so it settles it here.
+  //
+  // Repeatable XP is unaffected. FIRST_DAILY_SCAN is awarded with no reference at
+  // all, and Postgres treats NULLs as distinct in a unique index, so it can be
+  // earned again every day without ever colliding.
+  @@unique([userId, reason, referenceType, referenceId])
 }
 
 model Badge {
